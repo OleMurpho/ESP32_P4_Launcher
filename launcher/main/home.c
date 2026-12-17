@@ -20,6 +20,7 @@
  * and removes apps; its tile shows how many updates are waiting.
  */
 #include "home.h"
+#include "usb_storage.h"
 #include "esp_attr.h"     /* EXT_RAM_BSS_ATTR */
 #include "home_ui.h"
 #include "store.h"
@@ -102,6 +103,8 @@ static lv_obj_t *s_sd_title;     /* "SD Card (4-bit)"; orange "(1-bit)" = 4-bit 
 static lv_obj_t *s_sys_cpu, *s_sys_sram, *s_sys_psram, *s_sys_temp, *s_sys_pads, *s_sys_state;
 static lv_obj_t *s_vol_slider, *s_bri_slider, *s_vol_val, *s_bri_val, *s_info;
 static lv_obj_t *s_eject_btn;    /* Settings: Eject USB, shown while a drive is mounted */
+static lv_obj_t *s_usb_storage_btn;
+static void on_usb_storage_click(lv_event_t *ev);
 static lv_obj_t *s_sd_btn, *s_sd_btn_text, *s_off_btn;   /* Settings: Unmount / Mount SD, Shut down */
 static lv_obj_t *s_sd_box, *s_sd_box_text;              /* their dialog */
 static volatile bool s_sd_busy;  /* a task mounts / probes the card: the UI leaves /sd alone */
@@ -1834,6 +1837,15 @@ static void build_settings(void)
     lv_obj_center(s_sd_btn_text);
     lv_obj_add_event_cb(s_sd_btn, on_sdmount_click, LV_EVENT_CLICKED, NULL);
     sd_btn_show();
+    if (usb_storage_supported()) {
+        s_usb_storage_btn = lv_button_create(s_settings);
+        lv_obj_set_size(s_usb_storage_btn, 164, 52);
+        lv_obj_set_pos(s_usb_storage_btn, 776 + s_dx - 170 - 10 - 190 - 10 - 164, 14);
+        lv_obj_set_style_bg_color(s_usb_storage_btn, C_BLUE, 0);
+        focus_style(s_usb_storage_btn, 8);
+        lv_obj_center(label(s_usb_storage_btn, &lv_font_montserrat_20, C_TEXT, LV_SYMBOL_USB " USB SD"));
+        lv_obj_add_event_cb(s_usb_storage_btn, on_usb_storage_click, LV_EVENT_CLICKED, NULL);
+    }
 
     s_vol_slider = settings_row(s_settings, 80, "Volume", LV_SYMBOL_VOLUME_MAX, 0, 100, s_volume, &s_vol_val);
     s_bri_slider = settings_row(s_settings, 150, "Brightness", LV_SYMBOL_IMAGE, 10, 100, s_brightness, &s_bri_val);
@@ -2181,6 +2193,37 @@ static void on_sdmount_click(lv_event_t *ev)
            "Wait for a card", on_sd_wait, "Back to launcher", on_sd_back);
 }
 
+static void on_usb_storage_go(lv_event_t *ev)
+{
+    if (s_sd_job != SDJ_NONE || store_installing() || !bsp_sdcard_mounted() ||
+        !lx_devlink_prepare_storage_restart()) {
+        sd_box(LV_SYMBOL_WARNING "  USB SD", "SD is busy or missing. Finish file transfers and try again.",
+               "OK", on_sd_box_ok, NULL, NULL);
+        return;
+    }
+    if (lx_web_running()) lx_web_stop();
+    lx_usbdisk_info_t usb;
+    lx_usbdisk_info(&usb);
+    if (usb.mounted && lx_usbdisk_eject() != ESP_OK) {
+        /* DevLink is frozen; restart normally rather than leave it unusable. */
+        esp_restart();
+    }
+    if (!sd_unmount_now()) {
+        ESP_LOGE(TAG, "USB SD: cannot unmount the card; restarting normally");
+        esp_restart();
+    }
+    usb_storage_request_restart();
+}
+
+static void on_usb_storage_click(lv_event_t *ev)
+{
+    if (s_sd_job != SDJ_NONE) return;
+    sd_box(LV_SYMBOL_USB "  USB SD",
+           "Restart in USB storage mode? Connect your PC to the usual DevLink USB port. "
+           "Finish any file transfers first. Eject the drive on the PC before returning.",
+           "Cancel", on_sd_box_ok, "Start", on_usb_storage_go);
+}
+
 /* Shut down: drives closed, then the board cuts its power (Tab5 on battery) or the user does */
 static lv_obj_t *s_off_scr;
 
@@ -2266,6 +2309,7 @@ static void settings_focus_list(void)
     if (s_bt_btn) focus_add(s_bt_btn);
     focus_add(s_update_btn);
     if (!lv_obj_has_flag(s_eject_btn, LV_OBJ_FLAG_HIDDEN)) focus_add(s_eject_btn);
+    if (s_usb_storage_btn) focus_add(s_usb_storage_btn);
     focus_add(s_sd_btn);
     focus_add(s_off_btn);
 }

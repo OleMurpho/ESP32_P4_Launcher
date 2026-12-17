@@ -912,12 +912,26 @@ static bool tcp_authenticated(void)
 #endif
 }
 
+/* Freeze BOTH command transports before the dedicated SD mode reboots.
+ * Refuse if a multipart PUT is still open; don't interrupt a transfer. */
+static bool s_storage_restart;
+bool lx_devlink_prepare_storage_restart(void)
+{
+    if (!s_dispatch_lock || xSemaphoreTake(s_dispatch_lock, 0) != pdTRUE) return false;
+    bool ok = !s_put_f && lx_app_state() == LX_APP_IDLE;
+    if (ok) s_storage_restart = true;
+    xSemaphoreGive(s_dispatch_lock);
+    return ok;
+}
+
 static void handle_frame(dl_transport_t transport, uint8_t type, uint16_t seq,
                          uint8_t *payload, uint32_t len, bool crc_ok)
 {
     xSemaphoreTake(s_dispatch_lock, portMAX_DELAY);
     s_reply_transport = transport;
-    if (!crc_ok && !(transport == DL_TRANSPORT_TCP && !tcp_authenticated())) {
+    if (s_storage_restart) {
+        reply_err(type, seq, "restarting for USB storage");
+    } else if (!crc_ok && !(transport == DL_TRANSPORT_TCP && !tcp_authenticated())) {
         reply_err(type, seq, "frame CRC mismatch");
     } else if (transport == DL_TRANSPORT_TCP) {
 #if CONFIG_LX_DEVLINK_TCP
