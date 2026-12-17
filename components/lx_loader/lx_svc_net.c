@@ -530,6 +530,7 @@ static void net_info(papp_net_info_t *o)
 static int net_scan(papp_net_ap_t *out, int max, uint32_t timeout_ms)
 {
     if (!out || max <= 0) return PAPP_E_ARG;
+    if (lx_net_espnow_only()) return PAPP_E_UNSUPPORTED;
     SVC_ENTER();
     int r = hold();
     if (!r) {

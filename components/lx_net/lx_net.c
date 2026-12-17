@@ -61,6 +61,9 @@ static const struct { const char *name, *posix; } k_zones[] = {
 static QueueHandle_t s_q;
 static volatile lx_net_state_t s_state = LX_NET_OFF;
 static bool s_started, s_paused, s_want, s_save, s_sntp;
+/* Immutable for this boot: switching modes requires a restart so queued scans
+ * and STA reconnects can never overlap a new ESP-NOW session. */
+static bool s_espnow_only, s_espnow_next;
 static int s_retries, s_tz, s_drops, s_last_reason;
 static volatile int64_t s_joined_us;   /* when the link came up without an address yet, 0 = not waiting */
 static volatile int s_sta_chan;        /* channel of the network joined (0: none), for lx_net_channel */
@@ -170,6 +173,8 @@ static void creds_load(void)
         if (nvs_get_str(h, "ssid", s_ssid, &a) != ESP_OK) s_ssid[0] = 0;
         if (nvs_get_str(h, "pass", s_pass, &b) != ESP_OK) s_pass[0] = 0;
     }
+    uint8_t only = 0;
+    if (nvs_get_u8(h, "espnow_only", &only) == ESP_OK) s_espnow_only = s_espnow_next = only != 0;
     uint8_t tz;
     if (nvs_get_u8(h, "tz", &tz) == ESP_OK && tz < ZONES) s_tz = tz;
     nvs_close(h);
@@ -230,6 +235,7 @@ static void on_ethernet_got_ip(void *arg, esp_event_base_t base, int32_t id, voi
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        if (s_espnow_only) { esp_wifi_disconnect(); return; }
         const wifi_event_sta_connected_t *ev = data;
         ESP_LOGI(TAG, "joined " MACSTR " on channel %d, waiting for an address", MAC2STR(ev->bssid), ev->channel);
         s_joined_us = esp_timer_get_time();
@@ -259,6 +265,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (s_ap_clients > 0) s_ap_clients--;
         app_event(LX_NET_EV_AP_LEFT, (uint16_t)s_ap_clients);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        if (s_espnow_only) { esp_wifi_disconnect(); return; }
         const ip_event_got_ip_t *ev = data;
         wifi_ap_record_t cur;           /* late, from the network an app's join just left */
         if (s_temp && esp_wifi_sta_get_ap_info(&cur) == ESP_OK && strcmp((char *)cur.ssid, s_ssid)) {
@@ -306,6 +313,8 @@ static void on_sta_start_stop(void *arg, esp_event_base_t base, int32_t id, void
 static esp_err_t wifi_start(void)
 {
     esp_err_t e = esp_wifi_start();
+    /* Keep the radio initialized for ESPN/BLE but never join an AP. */
+    if (e == ESP_OK && s_espnow_only) esp_wifi_disconnect();
     int cap = bsp_wifi_max_tx_qdbm();
     if (e == ESP_OK && cap > 0) {
         esp_err_t pe = esp_wifi_set_max_tx_power((int8_t)cap);
@@ -365,6 +374,7 @@ static bool radio_start(void)
 
 static void join(void)
 {
+    if (s_espnow_only) return;
     wifi_config_t c = { 0 };
     memcpy(c.sta.ssid, s_ssid, strnlen(s_ssid, sizeof(c.sta.ssid)));   /* may fill the field */
     memcpy(c.sta.password, s_pass, strnlen(s_pass, sizeof(c.sta.password)));
@@ -378,6 +388,7 @@ static void join(void)
 
 static void do_scan(void)
 {
+    if (s_espnow_only) { s_ap_count = 0; return; }
     s_ap_count = -1;
     if (!radio_start()) {
         s_ap_count = 0;
@@ -453,7 +464,7 @@ static void retry_fire(void *arg) { post(CMD_JOIN); }
 
 static void net_task(void *arg)
 {
-    if (s_ssid[0]) {
+    if (!s_espnow_only && s_ssid[0]) {
         s_want = true;
         s_state = LX_NET_CONNECTING;
         if (radio_start()) join();
@@ -476,6 +487,7 @@ static void net_task(void *arg)
             do_scan();
             break;
         case CMD_CONNECT:
+            if (s_espnow_only) break;
             s_temp = false;                 /* a saved network replaces what an app joined for its run */
             s_want = true;
             s_retries = 0;
@@ -484,6 +496,7 @@ static void net_task(void *arg)
             if (radio_start()) join();
             break;
         case CMD_RETRY:                     /* a timer: the task stays free for other requests */
+            if (s_espnow_only) break;
             esp_timer_stop(s_retry_timer);
             esp_timer_start_once(s_retry_timer, (s_retries > MAX_RETRIES ? 15000 : 1500) * 1000ULL);
             break;
@@ -507,6 +520,7 @@ static void net_task(void *arg)
             xSemaphoreGive(s_call_done);
             break;
         case CMD_APP_JOIN:
+            if (s_espnow_only) { s_call_err = ESP_ERR_NOT_SUPPORTED; xSemaphoreGive(s_call_done); break; }
             if (!s_temp) {
                 s_temp = true;
                 s_saved_want = s_want;
@@ -528,7 +542,7 @@ static void net_task(void *arg)
             xSemaphoreGive(s_call_done);
             break;
         case CMD_AP_START:
-            s_call_err = ap_start();
+            s_call_err = s_espnow_only ? ESP_ERR_NOT_SUPPORTED : ap_start();
             xSemaphoreGive(s_call_done);
             break;
         case CMD_AP_STOP:
@@ -556,6 +570,7 @@ static void net_task(void *arg)
             xSemaphoreGive(s_call_done);
             break;
         case CMD_RESTORE:                   /* a new network failed or was given up: the saved one again */
+            if (s_espnow_only) break;
             s_save = false;
             if (!file_load()) s_ssid[0] = s_pass[0] = 0;
             s_want = s_ssid[0] != 0;
@@ -569,6 +584,7 @@ static void net_task(void *arg)
             }
             break;
         case CMD_FORGET:
+            if (s_espnow_only) break;
             s_want = false;
             s_ssid[0] = s_pass[0] = 0;
             creds_save(false);
@@ -677,8 +693,24 @@ const char *lx_net_ip(void)
     return bsp_ethernet_info(&s_eth_info) ? s_eth_info.ip : s_ip;
 }
 
+bool lx_net_espnow_only(void) { return s_espnow_only; }
+bool lx_net_espnow_next_boot(void) { return s_espnow_next; }
+
+esp_err_t lx_net_set_espnow_only(bool enabled)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_set_u8(h, "espnow_only", enabled);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err == ESP_OK) s_espnow_next = enabled;
+    return err;
+}
+
 void lx_net_scan(void)
 {
+    if (s_espnow_only) { s_ap_count = 0; return; }
     s_ap_count = -1;
     post(CMD_SCAN);
 }
@@ -694,6 +726,7 @@ int lx_net_scan_results(lx_net_ap_t *out, int max)
 
 void lx_net_connect(const char *ssid, const char *password)
 {
+    if (s_espnow_only) return;
     snprintf(s_ssid, sizeof(s_ssid), "%s", ssid);
     snprintf(s_pass, sizeof(s_pass), "%s", password ? password : "");
     s_save = true;
@@ -752,6 +785,7 @@ bool lx_net_joining(void) { return s_want; }
 
 esp_err_t lx_net_app_join(const char *ssid, const char *password, volatile bool *abort)
 {
+    if (s_espnow_only) return ESP_ERR_NOT_SUPPORTED;
     copy_field(s_app_ssid, sizeof(s_app_ssid), ssid);
     copy_field(s_app_pass, sizeof(s_app_pass), password ? password : "");
     return call(CMD_APP_JOIN, abort);
@@ -765,6 +799,7 @@ bool lx_net_app_event(lx_net_app_event_t *out)
 esp_err_t lx_net_ap_start(const char *ssid, const char *password, uint8_t channel, uint8_t max_clients,
                           volatile bool *abort)
 {
+    if (s_espnow_only) return ESP_ERR_NOT_SUPPORTED;
     copy_field(s_ap_req.ssid, sizeof(s_ap_req.ssid), ssid);
     copy_field(s_ap_req.pass, sizeof(s_ap_req.pass), password ? password : "");
     s_ap_req.channel = channel;
@@ -960,7 +995,7 @@ static void diag_task(void *arg)
     uint32_t one = ESP_IP4TOADDR(1, 1, 1, 1);
     diag_ping("gateway", ip.gw.addr);
     if ((int)arg != 1) {
-        if ((int)arg == 3) {
+        if ((int)arg == 3 && !s_espnow_only) {
             uint16_t n = 12;
             wifi_ap_record_t *rec = calloc(n, sizeof(*rec));
             if (rec && esp_wifi_scan_start(NULL, true) == ESP_OK) {
