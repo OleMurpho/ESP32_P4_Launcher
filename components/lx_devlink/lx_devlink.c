@@ -192,6 +192,9 @@ static void dl_send_async(uint8_t type, uint8_t flags, uint16_t seq,
     if (tcp_host_alive()) dl_send_on(DL_TRANSPORT_TCP, type, flags, seq, payload, len, lock_to);
 }
 
+static void (*s_setup_hook)(const char *cmd, char *out, size_t cap);
+void lx_devlink_set_setup_hook(void (*hook)(const char *cmd, char *out, size_t cap)) { s_setup_hook = hook; }
+
 static void reply(uint8_t req, uint16_t seq, const void *p, uint32_t len)
 {
     dl_send(req | 0x80, 0, seq, p, len, portMAX_DELAY);
@@ -867,6 +870,15 @@ static void dispatch(uint8_t type, uint16_t seq, uint8_t *p, uint32_t len)
         memcpy(cmd, p, n);
         cmd[n] = 0;
         reply_str(type, seq, lx_bt_devlink(cmd));
+        break;
+    }
+    case DL_SETUP: {
+        char cmd[64], out[256] = "setup: not in this launcher";
+        size_t n = len < sizeof(cmd) - 1 ? len : sizeof(cmd) - 1;
+        memcpy(cmd, p, n);
+        cmd[n] = 0;
+        if (s_setup_hook) s_setup_hook(cmd, out, sizeof(out));
+        reply_str(type, seq, out);
         break;
     }
     case DL_C6: {                       /* the Wi-Fi chip's firmware: version, or install (board restarts) */

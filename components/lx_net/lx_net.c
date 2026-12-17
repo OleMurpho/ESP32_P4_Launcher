@@ -192,8 +192,13 @@ static void creds_save(bool keep)
 /* ── Events ──────────────────────────────────────────────────── */
 
 /* Network time is real UTC: keep it in the board's RTC for the next power-on */
+static volatile uint32_t s_time_syncs;
+
+uint32_t lx_net_time_syncs(void) { return s_time_syncs; }
+
 static void on_sntp_sync(struct timeval *tv)
 {
+    s_time_syncs++;
     if (bsp_rtc_set(tv->tv_sec) == ESP_OK) ESP_LOGI(TAG, "time from NTP, saved to the RTC");
 }
 

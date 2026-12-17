@@ -32,6 +32,10 @@ uint16_t    lx_devlink_network_port(void);
 /* Counts changes to /sd/apps made over DevLink (put, rm, mkdir, rename): the home screen rescans */
 uint32_t lx_devlink_app_changes(void);
 
+/* DL_SETUP: the launcher's first-start setup answers it (called on the DevLink task: it may only
+ * set a request and read state; out gets the reply text) */
+void lx_devlink_set_setup_hook(void (*hook)(const char *cmd, char *out, size_t cap));
+
 /* Log sink for app output (pass to lx_app_init). */
 void lx_devlink_app_log(const char *text, size_t len);
 

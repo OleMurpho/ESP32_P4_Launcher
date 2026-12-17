@@ -10,7 +10,8 @@
  *             "gamepads":{"url","size","sha256"}, "gamenames":{"url","size","sha256"},
  *             "pads":{"gamepad.png":{"url","size","sha256"}, ...},
  *             "codecs":{"h264":{"url","size","sha256","version"}, ...},
- *             "community":[{the app fields, "author","description","license","source"}]}
+ *             "community":[{the app fields, "author","description","license","source"}],
+ *             "data":[{"id","name","version","app","folder","check","url","size","sha256","unpacked","description"}]}
  * gamepads is the controller mapping database (SDcard/config/gamepads.txt in the
  * repository): fetching the catalogue also brings the card's copy up to date.
  * gamenames is the Neo Geo game name list (SDcard/roms/neogeo/gamenames.txt), the
@@ -23,12 +24,15 @@
  * installs them with it, and reading the catalogue updates the ones already on storage.
  * category and description (launcher 0.26+) are what the Store shows. The apps' icons
  * are kept in /launcher/store/<id>.png on the preferred storage volume for the Store's list.
+ * data (0.50+) are free game data packs (Doom and Quake shareware, Tyrian 2.1, gngeo's data file): zips
+ * unpacked into a folder of the volume (roms/doom); a file already there is never replaced.
  */
 #include "lx_appstore.h"
 #include "bsp.h"
 #include "esp_attr.h"     /* EXT_RAM_BSS_ATTR */
 #include "lx_http.h"
 #include "lx_usbdisk.h"
+#include "lx_zip.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,6 +70,9 @@ static int s_nfolders;
 static volatile bool s_pads_updated;
 static EXT_RAM_BSS_ATTR struct { char name[16], url[192], sha256[65]; long size; } s_codecs[MAX_CODECS];
 static int s_ncodecs;
+static lx_appstore_data_t *s_data;      /* LX_APPSTORE_DATA_MAX, in PSRAM */
+static int s_ndata;
+static int s_pct_span = 100;            /* download progress runs 0..s_pct_span */
 
 /* Keep catalogue assets and codecs on the same preferred volume used for new installs:
  * SD when present, otherwise the first mounted USB disk (including /usb1..3). */
@@ -100,7 +107,7 @@ static bool codec_path(char *path, size_t len, const char *name)
 
 static struct {
     int index;
-    char papp[160], icon[160], folder_icon[160];
+    char papp[160], icon[160], folder_icon[160], root[16];
 } s_job;
 static struct {
     int index;
@@ -125,6 +132,12 @@ bool lx_appstore_gamepads_updated(void)      { return s_pads_updated; }
 const lx_appstore_app_t *lx_appstore_app(int i)
 {
     return i >= 0 && i < s_count ? &s_apps[i] : NULL;
+}
+
+int lx_appstore_data_count(void)             { return s_ndata; }
+const lx_appstore_data_t *lx_appstore_data(int i)
+{
+    return i >= 0 && i < s_ndata ? &s_data[i] : NULL;
 }
 
 static void fail(const char *text)
@@ -410,6 +423,51 @@ static bool parse_app(cJSON *a, bool community)
     return true;
 }
 
+/* A path relative to the volume: no "..", no leading or doubled '/', no '\\' or ':' */
+static bool rel_path_ok(const char *p)
+{
+    if (!p[0] || p[0] == '/' || strstr(p, "..") || strstr(p, "//") || strpbrk(p, "\\:")) return false;
+    return p[strlen(p) - 1] != '/';
+}
+
+/* The catalogue's data packs into s_data */
+static void parse_data(cJSON *list)
+{
+    s_ndata = 0;
+    if (!s_data) s_data = heap_caps_calloc(LX_APPSTORE_DATA_MAX, sizeof(*s_data), MALLOC_CAP_SPIRAM);
+    if (!s_data) return;
+    cJSON *a;
+    cJSON_ArrayForEach(a, list) {
+        if (s_ndata >= LX_APPSTORE_DATA_MAX) break;
+        lx_appstore_data_t *d = &s_data[s_ndata];
+        memset(d, 0, sizeof(*d));
+        copy_str(d->id, sizeof(d->id), a, "id");
+        copy_str(d->name, sizeof(d->name), a, "name");
+        copy_str(d->version, sizeof(d->version), a, "version");
+        copy_str(d->app, sizeof(d->app), a, "app");
+        copy_str(d->folder, sizeof(d->folder), a, "folder");
+        copy_str(d->check, sizeof(d->check), a, "check");
+        copy_str(d->url, sizeof(d->url), a, "url");
+        copy_str(d->sha256, sizeof(d->sha256), a, "sha256");
+        copy_str(d->description, sizeof(d->description), a, "description");
+        cJSON *size = cJSON_GetObjectItem(a, "size"), *un = cJSON_GetObjectItem(a, "unpacked");
+        d->size = cJSON_IsNumber(size) ? (long)size->valuedouble : 0;
+        d->unpacked = cJSON_IsNumber(un) ? (long)un->valuedouble : d->size;
+        if (!d->id[0] || !d->name[0] || !d->url[0] || strlen(d->sha256) != 64 || d->size <= 0 ||
+            !rel_path_ok(d->folder) || !rel_path_ok(d->check) || strchr(d->id, '/') || strstr(d->id, ".."))
+            continue;
+        s_ndata++;
+    }
+}
+
+bool lx_appstore_data_installed(const lx_appstore_data_t *d, const char *root)
+{
+    char path[160];
+    struct stat st;
+    snprintf(path, sizeof(path), "%s/%s/%s", root, d->folder, d->check);
+    return stat(path, &st) == 0;
+}
+
 const char *lx_appstore_icon_path(const lx_appstore_app_t *a, char *buf, int len)
 {
     char root[16];
@@ -466,7 +524,8 @@ static void fetch_task(void *arg)
             copy_str(s_folders[s_nfolders].icon, sizeof(s_folders[0].icon), f, "icon");
             s_nfolders++;
         }
-        ESP_LOGI(TAG, "catalogue: %d apps, %d community", own, s_count - own);
+        parse_data(cJSON_GetObjectItem(j, "data"));
+        ESP_LOGI(TAG, "catalogue: %d apps, %d community, %d data packs", own, s_count - own, s_ndata);
         data_files_sync(j);
         cJSON_Delete(j);                /* not needed for the icons: free it before their downloads */
         j = NULL;
@@ -530,7 +589,7 @@ static bool download(const char *url, const char *path, const char *sha, long si
             snprintf(s_why, sizeof(s_why), "storage write failed");
         }
         got += n;
-        if (progress && size) s_percent = (int)(got * 100 / size);
+        if (progress && size) s_percent = (int)((long long)got * s_pct_span / size);
     }
     uint8_t hash[32];
     mbedtls_sha256_finish(&ctx, hash);
@@ -598,6 +657,87 @@ static void install_task(void *arg)
     }
     s_state = LX_APPSTORE_DONE;
     vTaskDelete(NULL);
+}
+
+#define DATA_FILES_MAX 256
+
+/* Unpacks the zip into dir: every file not there yet; the files' bytes so far for the progress */
+static bool unpack_all(const char *zip, const char *dir, long total)
+{
+    lx_zip_member_t *m = heap_caps_malloc(DATA_FILES_MAX * sizeof(*m), MALLOC_CAP_SPIRAM);
+    int n = m ? lx_zip_list(zip, m, DATA_FILES_MAX) : -1;
+    if (n < 0) {
+        snprintf(s_why, sizeof(s_why), m ? "not a valid zip" : "out of memory");
+        free(m);
+        return false;
+    }
+    bool ok = true;
+    long done = 0;
+    int wrote = 0, kept = 0;
+    for (int k = 0; k < n && ok; k++) {
+        char out[300];
+        struct stat st;
+        if (!rel_path_ok(m[k].name)) {
+            snprintf(s_why, sizeof(s_why), "bad name in the zip");
+            ok = false;
+            break;
+        }
+        snprintf(out, sizeof(out), "%s/%s", dir, m[k].name);
+        if (stat(out, &st) == 0) {
+            kept++;                     /* the user's copy, or an earlier install: left alone */
+        } else {
+            make_dirs(out);
+            if (lx_zip_unpack_file(zip, &m[k], out) != 0) {
+                snprintf(s_why, sizeof(s_why), "could not unpack %.22s", m[k].name);
+                ok = false;
+                break;
+            }
+            wrote++;
+        }
+        done += m[k].usize;
+        if (total > 0) s_percent = s_pct_span + (int)((long long)done * (100 - s_pct_span) / total);
+    }
+    ESP_LOGI(TAG, "%s: %d files written, %d already there", dir, wrote, kept);
+    free(m);
+    return ok;
+}
+
+static void install_data_task(void *arg)
+{
+    const lx_appstore_data_t *d = &s_data[s_job.index];
+    char zip[96], dir[96];
+    snprintf(zip, sizeof(zip), "%s/launcher/data/%s.zip", s_job.root, d->id);
+    snprintf(dir, sizeof(dir), "%s/%s", s_job.root, d->folder);
+    ESP_LOGI(TAG, "installing %s %s to %s", d->id, d->version, dir);
+    s_pct_span = 80;                    /* download 0..80 %, unpack 80..100 */
+    bool ok = download(d->url, zip, d->sha256, d->size, true);
+    if (ok) ESP_LOGI(TAG, "%s downloaded, unpacking", d->id);
+    ok = ok && unpack_all(zip, dir, d->unpacked);
+    s_pct_span = 100;
+    remove(zip);
+    if (!ok) {
+        char text[sizeof(s_error)];
+        snprintf(text, sizeof(text), "%.32s did not install (%.40s).", d->name, s_why);
+        fail(text);
+    } else {
+        s_percent = 100;
+        s_state = LX_APPSTORE_DONE;
+    }
+    vTaskDelete(NULL);
+}
+
+void lx_appstore_install_data(int i, const char *root)
+{
+    if (i < 0 || i >= s_ndata || !root || !root[0]) {
+        fail("No such data pack.");
+        return;
+    }
+    s_job.index = i;
+    snprintf(s_job.root, sizeof(s_job.root), "%s", root);
+    s_percent = 0;
+    s_error[0] = s_why[0] = 0;
+    s_state = LX_APPSTORE_BUSY;
+    if (xTaskCreate(install_data_task, "lx_appdata", 10240, NULL, 3, NULL) != pdPASS) fail("Out of memory.");
 }
 
 void lx_appstore_install(int i, const char *papp_path, const char *icon_path, const char *folder_icon_path)

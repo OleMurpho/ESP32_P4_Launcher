@@ -26,7 +26,9 @@ apps.json:
    "gamepads": {"url", "size", "sha256"},
    "gamenames": {"url", "size", "sha256"},
    "codecs": {"h264": {"url", "size", "sha256", "version"}},
-   "community": [{the app fields, plus "author", "license", "source"}]}
+   "community": [{the app fields, plus "author", "license", "source"}],
+   "data": [{"id", "name", "version", "app", "folder", "check", "url", "size", "sha256", "unpacked",
+             "description"}]}
 category and description: the Store's (launcher 0.26+), from apps/store.json for the project's
 apps and from app.json for community ones (category optional there). category is emulators,
 games, tools, productivity or education.
@@ -42,6 +44,10 @@ installed with it in /sd/launcher/codecs (launcher 0.37.1+); reading the catalog
 community: the apps under community/ (shared without source, checked by tools/community.py),
 in the "Community" folder. Their files are uploaded as c_<dir>.papp and c_<dir>.png, or the
 app's own url is used. Launchers before 0.25 ignore this list.
+data: free game data packs (DATA below, from SDcard/), uploaded as data_<name>.zip: the launcher (0.50+) unpacks
+one into <volume>/<folder> (files already there are kept) and counts it installed when <folder>/<check> exists.
+The zips are made the same way every time (sorted, fixed dates), so an unchanged pack keeps its checksum.
+Older launchers ignore this list. --keep-apps keeps the published packs.
 """
 import argparse
 import hashlib
@@ -52,6 +58,7 @@ import struct
 import subprocess
 import sys
 import urllib.request
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = "giltal/ESP32_P4_Launcher"
@@ -73,9 +80,27 @@ PAPP_MAGIC = 0x32504150          # "PAP2"
 MANIFEST_MAGIC = 0x464E414D      # "MANF"
 MF_HIDDEN = 1 << 1
 CODECS = ("h264",)               # build/codecs/<name>/<name>.papp; the test modules (dummy) stay out
+# Free game data: shareware / freeware that may be shared (SDcard/.gitignore). src = a folder in SDcard/,
+# packed with its files relative to it; folder = where it goes on the card; bump version when the files change
+DATA = [
+    dict(id="data.doom1", name="Doom shareware episode", version="1.0.0", app="game.doom", src="roms/doom",
+         folder="roms/doom", files=["doom1.wad"], check="doom1.wad",
+         description="Knee-Deep in the Dead, the free first episode of Doom (doom1.wad)."),
+    dict(id="data.quake1", name="Quake shareware episode", version="1.0.0", app="game.quake", src="roms/quake",
+         folder="roms/quake", files=["id1/pak0.pak"], check="id1/pak0.pak",
+         description="Dimension of the Doomed, the free first episode of Quake (id1/pak0.pak)."),
+    dict(id="data.tyrian21", name="Tyrian 2.1 game data", version="1.0.0", app="game.opentyrian", src="Tyrian",
+         folder="tyrian", files=None, check="data/tyrian1.lvl",
+         description="Tyrian 2.1, released as freeware by its authors: the game OpenTyrian plays."),
+    dict(id="data.gngeo", name="Neo Geo emulator data", version="1.0.0", app="emu.neogeo", src="roms/neogeo",
+         folder="roms/neogeo", files=["gngeo_data.zip"], check="gngeo_data.zip",
+         description="gngeo_data.zip, which the Neo Geo emulator needs. The neogeo.zip BIOS is still your own."),
+]
+SDCARD = os.path.join(ROOT, "SDcard")
+
 # What the catalogue is made of besides the built apps: these must match origin/main when publishing
 SYNCED = ["community", "apps/store.json", "SDcard/config/gamepads.txt", "SDcard/roms/neogeo/gamenames.txt",
-          "SDcard/config/pads"]
+          "SDcard/config/pads", "SDcard/roms/doom", "SDcard/roms/quake", "SDcard/Tyrian", "SDcard/roms/neogeo"]
 
 
 def check_git_sync():
@@ -104,7 +129,7 @@ def check_live(catalogue):
         return []
     ver = lambda v: tuple(int(x) for x in (v.split(".") + ["0", "0"])[:3] if x.isdigit())
     problems = []
-    for key in ("apps", "community", "codecs"):
+    for key in ("apps", "community", "codecs", "data"):
         as_list = lambda c: [dict(id=k, **v) for k, v in c.items()] if key == "codecs" else c
         mine = {a["id"]: a["version"] for a in as_list(catalogue.get(key, {} if key == "codecs" else []))}
         for a in as_list(live.get(key, {} if key == "codecs" else [])):
@@ -114,6 +139,29 @@ def check_live(catalogue):
                 problems.append(f"{a['id']} would go back from {a['version']} to {mine[a['id']]} "
                                 f"(rebuild it: python apps/build_all.py)")
     return problems
+
+
+def make_data_zip(d, out):
+    """The pack's zip at out (same bytes every time: sorted, fixed dates); returns its unpacked size."""
+    src = os.path.join(SDCARD, d["src"])
+    names = d["files"]
+    if names is None:                               # the whole folder
+        names = sorted(os.path.relpath(os.path.join(dp, f), src).replace(os.sep, "/")
+                       for dp, _, fs in os.walk(src) for f in fs if f != ".gitkeep")
+    total = 0
+    with zipfile.ZipFile(out, "w") as z:
+        for n in names:
+            path = os.path.join(src, n)
+            info = zipfile.ZipInfo(n, date_time=(2026, 1, 1, 0, 0, 0))
+            info.external_attr = 0o644 << 16
+            # already compressed: stored
+            info.compress_type = zipfile.ZIP_STORED if n.endswith(".zip") else zipfile.ZIP_DEFLATED
+            data = open(path, "rb").read()
+            z.writestr(info, data, compresslevel=9)
+            total += len(data)
+    if d["check"] not in names:
+        raise SystemExit(f"{d['id']}: its check file {d['check']} is not in the pack")
+    return total
 
 
 def manifest(path):
@@ -288,11 +336,29 @@ def main():
         add_folder_icon(COMMUNITY_FOLDER)
         print(f"{app['name']:16s} {app['version']:8s} community, by {entry['author']}")
 
+    data = []
+    if args.keep_apps:
+        data = live.get("data", [])
+        for d in data:
+            print(f"data {d['id']:16s} {d['version']:8s} (as published)")
+    else:
+        for d in DATA:
+            asset = "data_" + d["id"].split(".", 1)[1] + ".zip"
+            out = os.path.join(args.out, asset)
+            unpacked = make_data_zip(d, out)
+            files.append(asset)
+            data.append(dict(id=d["id"], name=d["name"], version=d["version"], app=d["app"], folder=d["folder"],
+                             check=d["check"], url=base + asset, size=os.path.getsize(out), sha256=sha256(out),
+                             unpacked=unpacked, description=d["description"]))
+            print(f"data {d['id']:16s} {d['version']:8s} {os.path.getsize(out):,} bytes, {unpacked:,} unpacked")
+
     catalogue = dict(format=1, folders=folders, apps=apps)
     if codecs:
         catalogue["codecs"] = codecs
     if community:
         catalogue["community"] = community
+    if data:
+        catalogue["data"] = data
     if os.path.isfile(GAMEPADS):
         shutil.copyfile(GAMEPADS, os.path.join(args.out, "gamepads.txt"))
         files.append("gamepads.txt")

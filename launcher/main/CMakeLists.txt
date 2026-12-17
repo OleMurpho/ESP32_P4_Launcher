@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "main.c" "crash_report.c" "home.c" "store.c" "lv_mem_psram.c"
+    SRCS "main.c" "crash_report.c" "home.c" "store.c" "setup.c" "lv_mem_psram.c"
     INCLUDE_DIRS "."
     EMBED_FILES "../../apps/common/icons/folder_community.png" "../../apps/common/icons/store.png"
     REQUIRES board bsp lx_loader lx_devlink lx_comp lx_audio lx_input lx_usbdisk lx_common lx_update lx_net lx_web lvgl

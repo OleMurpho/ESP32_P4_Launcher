@@ -23,6 +23,7 @@
 #include "esp_attr.h"     /* EXT_RAM_BSS_ATTR */
 #include "home_ui.h"
 #include "store.h"
+#include "setup.h"
 #include "bsp.h"
 #include "lx_app.h"
 #include "lx_audio.h"
@@ -102,6 +103,8 @@ static lv_obj_t *s_sd_title;     /* "SD Card (4-bit)"; orange "(1-bit)" = 4-bit 
 static lv_obj_t *s_sys_cpu, *s_sys_sram, *s_sys_psram, *s_sys_temp, *s_sys_pads, *s_sys_state;
 static lv_obj_t *s_vol_slider, *s_bri_slider, *s_vol_val, *s_bri_val, *s_info;
 static lv_obj_t *s_eject_btn;    /* Settings: Eject USB, shown while a drive is mounted */
+static lv_obj_t *s_setup_btn;    /* Settings: Run setup (setup.c) */
+static void on_setup_click(lv_event_t *ev);
 static lv_obj_t *s_sd_btn, *s_sd_btn_text, *s_off_btn;   /* Settings: Unmount / Mount SD, Shut down */
 static lv_obj_t *s_sd_box, *s_sd_box_text;              /* their dialog */
 static volatile bool s_sd_busy;  /* a task mounts / probes the card: the UI leaves /sd alone */
@@ -537,6 +540,9 @@ static lv_obj_t *app_tile(lv_obj_t *parent, app_entry_t *e, bool menu)
     return t;
 }
 
+static void on_setup_click(lv_event_t *ev) { setup_open(0); }
+static lv_obj_t *wifi_button(lv_obj_t *parent, int x, int y, int w, const char *text, lv_event_cb_t cb);
+
 static void build_grid(void)
 {
     lv_obj_clean(s_grid);
@@ -567,6 +573,11 @@ static void build_grid(void)
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(l, s_folder[0] ? 700 : 560);
         lv_obj_set_style_pad_top(l, 40, 0);
+        if (!s_folder[0]) {             /* the first-start setup: storage, network, clock (setup.c) */
+            lv_label_set_text(l, "No apps on the SD card yet: open the Store to get some, or run the setup.");
+            lv_obj_t *b = wifi_button(s_grid, 0, 0, 200, LV_SYMBOL_SETTINGS " Set up", on_setup_click);
+            lv_obj_set_style_margin_top(b, 40, 0);
+        }
     }
     if (s_folder[0]) {
         char buf[48];
@@ -1161,7 +1172,8 @@ static lv_obj_t *screen_keyboard(void);
 static void kb_move(lv_obj_t *kb, uint32_t key);
 static void kb_enter(lv_obj_t *kb);
 static bool s_wifi_scanning;
-enum { PW_WIFI, PW_NEW_FOLDER, PW_RENAME };     /* s_pw_scr also asks for folder names */
+enum { PW_WIFI, PW_NEW_FOLDER, PW_RENAME, PW_CB };  /* s_pw_scr also asks for folder names, and for ui_ask_text */
+static void (*s_pw_cb)(const char *text);
 static int s_pw_mode;
 static void folder_name_done(const char *name);
 static EXT_RAM_BSS_ATTR lx_net_ap_t s_wifi_aps[LX_NET_MAX_APS];
@@ -1269,6 +1281,12 @@ static void on_wifi_pick(lv_event_t *ev)
 static void pw_close(void)
 {
     lv_textarea_set_text(s_pw_text, "");
+    if (s_pw_mode == PW_CB) {               /* cancelled (pw_accept calls the callback itself) */
+        void (*cb)(const char *) = s_pw_cb;
+        s_pw_cb = NULL;
+        if (cb) cb(NULL);
+        return;
+    }
     if (s_pw_mode == PW_WIFI) {
         lv_screen_load(s_wifi_scr);
         wifi_focus();
@@ -1283,6 +1301,13 @@ static void pw_accept(void)
 {
     char text[64];
     snprintf(text, sizeof(text), "%s", lv_textarea_get_text(s_pw_text));
+    if (s_pw_mode == PW_CB) {
+        void (*cb)(const char *) = s_pw_cb;
+        s_pw_cb = NULL;
+        lv_textarea_set_text(s_pw_text, "");
+        if (cb) cb(text);
+        return;
+    }
     if (s_pw_mode == PW_WIFI) lx_net_connect(s_wifi_aps[s_wifi_sel].ssid, text);
     pw_close();
     if (s_pw_mode != PW_WIFI) folder_name_done(text);
@@ -1475,9 +1500,19 @@ static void on_clk_open(lv_event_t *ev)
     clk_focus();
 }
 
+static void (*s_clk_cb)(bool saved);      /* opened by ui_clock_open: where it goes back to */
+
+static void clk_leave(bool saved)
+{
+    void (*cb)(bool) = s_clk_cb;
+    s_clk_cb = NULL;
+    if (cb) cb(saved);
+    else show_home();
+}
+
 static void on_clk_close(lv_event_t *ev)
 {
-    show_home();
+    clk_leave(false);
 }
 
 static void on_clk_tz(lv_event_t *ev)
@@ -1521,7 +1556,7 @@ static void on_clk_save(lv_event_t *ev)
     esp_err_t err = rtc ? bsp_rtc_set(t) : ESP_OK;     /* no RTC: kept until power-off */
     ESP_LOGI(TAG, "clock set by hand, RTC %s", rtc ? esp_err_to_name(err) : "none");
     update_status(NULL);
-    if (err == ESP_OK) show_home();
+    if (err == ESP_OK) clk_leave(true);
     else lv_label_set_text(s_clk_note, "The clock is set, but the RTC did not take it.");
 }
 
@@ -1940,6 +1975,15 @@ static void build_settings(void)
     lv_obj_center(label(s_eject_btn, &lv_font_montserrat_16, C_TEXT, LV_SYMBOL_EJECT " Eject USB media"));
     lv_obj_add_event_cb(s_eject_btn, on_eject_click, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(s_eject_btn, LV_OBJ_FLAG_HIDDEN);
+    s_setup_btn = lv_button_create(info);
+    lv_obj_set_size(s_setup_btn, 150, 40);
+    lv_obj_align(s_setup_btn, LV_ALIGN_BOTTOM_RIGHT, -10, -8);
+    lv_obj_set_style_bg_color(s_setup_btn, C_BLUE, 0);
+    lv_obj_set_style_outline_width(s_setup_btn, 3, LV_STATE_FOCUSED);
+    lv_obj_set_style_outline_color(s_setup_btn, C_ACCENT, LV_STATE_FOCUSED);
+    lv_obj_set_style_outline_pad(s_setup_btn, 3, LV_STATE_FOCUSED);
+    lv_obj_center(label(s_setup_btn, &lv_font_montserrat_16, C_TEXT, LV_SYMBOL_SETTINGS " Run setup"));
+    lv_obj_add_event_cb(s_setup_btn, on_setup_click, LV_EVENT_CLICKED, NULL);
     apply_settings();
 }
 
@@ -2266,6 +2310,7 @@ static void settings_focus_list(void)
     if (s_bt_btn) focus_add(s_bt_btn);
     focus_add(s_update_btn);
     if (!lv_obj_has_flag(s_eject_btn, LV_OBJ_FLAG_HIDDEN)) focus_add(s_eject_btn);
+    focus_add(s_setup_btn);
     focus_add(s_sd_btn);
     focus_add(s_off_btn);
 }
@@ -3072,7 +3117,7 @@ static void upd_bg_tick(void)
         return;
     }
     if (!up_since) up_since = now;
-    if (now - up_since < 5000000 || now < next || s_upd_online || s_upd_box || s_c6_updating ||
+    if (now - up_since < 5000000 || now < next || s_upd_online || s_upd_box || s_c6_updating || setup_active() ||
         lx_update_online_state() != LX_ONLINE_IDLE || lx_appstore_state() != LX_APPSTORE_IDLE) return;
     next = now + 12LL * 3600 * 1000000;
     s_bg_check = true;
@@ -3190,6 +3235,42 @@ lv_obj_t *ui_focus_get(void)    { return s_focused; }
 void ui_focus_style(lv_obj_t *o, int radius)                    { focus_style(o, radius); }
 void ui_message(const char *title, const char *text)            { upd_message(title, text); }
 bool home_show_dev(void)        { return s_show_dev; }
+int home_app_count(void)        { return s_ninstalled; }
+
+void ui_ask_text(const char *title, bool password, int max, void (*done)(const char *text))
+{
+    s_pw_mode = PW_CB;
+    s_pw_cb = done;
+    lv_label_set_text(s_pw_title, title);
+    lv_textarea_set_password_mode(s_pw_text, password);
+    lv_textarea_set_max_length(s_pw_text, max > 63 ? 63 : max);
+    lv_textarea_set_text(s_pw_text, "");
+    ui_focus_drop();
+    lv_screen_load(s_pw_scr);
+    focus_clear_list();
+}
+
+bool ui_clock_open(void (*closed)(bool saved))
+{
+    if (!s_clk_scr) return false;
+    on_clk_open(NULL);
+    s_clk_cb = closed;
+    return true;
+}
+
+void home_update_online(void)
+{
+    s_upd_online = true;
+    upd_box("Downloading...", false);
+    lx_update_online_download();
+}
+
+bool home_after_error(void)
+{
+    esp_reset_reason_t why = esp_reset_reason();
+    return s_crash_box || why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT ||
+           why == ESP_RST_WDT;
+}
 
 void ui_focus_drop(void)
 {
@@ -3507,7 +3588,9 @@ static void poll_keys(void)
             if (ok || back) lv_obj_send_event(s_crash_ok, LV_EVENT_CLICKED, NULL);
             continue;
         }
-        if (dx < 0 && s_clk_scr && s_focused == s_clk_box[CF_DAY]) {
+        if (setup_key(dx, dy, ok, back)) {
+            /* a setup screen took it */
+        } else if (dx < 0 && s_clk_scr && s_focused == s_clk_box[CF_DAY]) {
             focus_set(s_clk_tz);                    /* up / down belong to the field: left of Day = zone */
         } else if (dy && s_clk_scr && clk_field_of(s_focused) >= 0) {
             clk_step(clk_field_of(s_focused), -dy);
@@ -3527,7 +3610,7 @@ static void poll_keys(void)
             save_settings();
         } else if (dx || dy) {
             focus_move(dx, dy);
-        } else if (ok && lv_screen_active() == s_pw_scr && s_pw_mode != PW_WIFI) {
+        } else if (ok && lv_screen_active() == s_pw_scr && s_pw_mode != PW_WIFI && s_pw_mode != PW_CB) {
             pw_accept();
         } else if (ok && s_focused && lv_obj_check_type(s_focused, &lv_switch_class)) {
             /* a sent CLICKED doesn't toggle an LVGL switch (only a real press does) */
@@ -3547,7 +3630,7 @@ static void poll_keys(void)
         } else if (back && lv_screen_active() == s_settings) {
             show_home();
         } else if (back && s_clk_scr && lv_screen_active() == s_clk_scr) {
-            show_home();
+            clk_leave(false);
         } else if (back && lv_screen_active() == s_wifi_scr) {
             show_settings();
         } else if (back && store_back()) {
@@ -3937,6 +4020,7 @@ static void home_task(void *arg)
             }
         }
         store_tick();
+        setup_tick();
         if (store_updates() != s_badge_shown) badge_update();
         if (files_changed() != s_web_seen && lv_screen_active() == s_home &&
             lv_obj_get_child_count(lv_layer_top()) == 0) {            /* not under a menu or message */
@@ -4024,6 +4108,8 @@ esp_err_t home_start(void)
     update_status(NULL);
     show_crash_notice();
     autostart_begin();
+    setup_init();
+    if (!s_auto_state && setup_wanted()) setup_open(0);
 
     xTaskCreatePinnedToCore(home_task, "home", 8192, NULL, 4, NULL, 0);
     ESP_LOGI(TAG, "home screen up, %d apps", s_ninstalled);

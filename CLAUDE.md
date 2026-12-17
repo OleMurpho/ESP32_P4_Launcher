@@ -17,7 +17,10 @@ launcher/                 ESP-IDF project (factory app; main.c + home.c = LVGL h
                           kept for the C6 + card power off; then Wait for a card (seen out, then in) or Back to launcher: the button says
                           Mount SD) and Shut down (USB ejected, SD unmounted, bsp_power_off: Tab5 = IOX2 P4 off pulse on battery; else
                           "Safe to switch off" + Restart, the 4.3" = hold its power button ~10 s);
-                          first home tile: categories, app pages, install/update/remove; home_ui.h = what it uses from home.c). crash_report.c = after an app's panic or watchdog reset, the next
+                          first home tile: categories, app pages, install/update/remove, Game data packs; home_ui.h = what it uses from home.c);
+                          setup.c = first-start setup (docs/SETUP_PLAN.md): opens at boot with no apps and no config/setup.txt
+                          (not after a crash): storage (SD / USB, folders made), time zone, network, clock, tips; Settings "Run setup";
+                          `papp_dev.py setup [run N]`. crash_report.c = after an app's panic or watchdog reset, the next
                           boot writes /sd/crash_reports/<app>_crash_NNN.txt (free memory at launch, core dump PC/RA as app ELF
                           addresses, addr2line hint). Board: -DLX_BOARD=<id> (default guition_p4_43), or a family
 boards/<family>/          One image per chip family (docs/MULTI_BOARD_PLAN.md): members.txt = the boards linked in, sdkconfig.board =
@@ -65,6 +68,7 @@ components/bsp/           BSP contract (bsp.h) — the core only talks to hardwa
                           bsp_dispatch.c forwards them to the board picked at start-up
 components/papp_abi/      papp_abi.h — .papp v2 format + interfaces (shared with apps; no IDF includes)
 components/lx_loader/     App Manager: loader, relocation, imports, services (SYS/MEM/FS/DISP/AUDI/INPT/THRD/UI/NET/BLE), teardown;
+                          MEM v4 cache_autoload = L2 autoload over app PSRAM ranges (off at teardown, IDF's snapshot retaken);
                           MEM v2 code_alloc/code_free/code_sync = executable PSRAM for JITs (64 KB blocks mapped a second time
                           with EXEC; esp_mmu_map runs on an internal-stack helper task, it disables the caches);
                           lx_lpram.c = the P4's LP SRAM (0x5010xxxx, ~50x slower, IDF puts it in the heap as internal RAM): taken
