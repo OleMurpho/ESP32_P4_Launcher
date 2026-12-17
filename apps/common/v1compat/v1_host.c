@@ -385,8 +385,14 @@ static const app_services_t s_svc = {
     .paddle_read = paddle,
 };
 
+/* The app's arguments, for v1 games that take any (Quake: "+timedemo demo1") */
+int v1_argc;
+char **v1_argv;
+
 int main(int argc, char **argv)
 {
+    v1_argc = argc;
+    v1_argv = argv;
     s_disp_mx = papp_mutex_create(true);
     int r = app_entry(&s_svc);
     if (s_stream) papp_audio_close(s_stream);
