@@ -75,6 +75,10 @@ size_t papp_mem_free_size(uint32_t caps);
 void  *papp_code_alloc(size_t size);
 void   papp_code_free(void *code);
 int    papp_code_sync(void *code, size_t size);
+/* L2 cache autoload over a PSRAM range (slot 0..PAPP_MEM_AUTOLOAD_SLOTS-1; size 0 = off; addr NULL =
+ * all of the PSRAM): a miss there also fetches the following lines. Helps data read in order, hurts
+ * scattered reads: measure. Off again when the app ends. PAPP_E_UNSUPPORTED before launcher 0.50 (MEM v4). */
+int    papp_mem_cache_autoload(int slot, const void *addr, size_t size);
 
 /* ── Files (also reachable through stdio when linking libc) ─────────────── */
 const papp_if_fs_t *papp_fs(void);   /* NULL if the launcher has no FS */

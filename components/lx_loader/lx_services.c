@@ -13,6 +13,7 @@
 #include "lx_usbdisk.h"
 
 #include <stdio.h>
+#include <inttypes.h>
 #include <time.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -30,6 +31,9 @@
 #include "esp_chip_info.h"
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
+#include "esp_psram.h"
+#include "soc/soc.h"
+#include "soc/cache_reg.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
@@ -457,6 +461,62 @@ static int mem_code_sync(void *code, size_t size)
     return rc;
 }
 
+/* L2 cache autoload (MEM v4). Hardware sections 1..3 are the app's slots 0..2 (section 0 left
+ * to the launcher). IDF saves the autoload enable once at start-up (cache_hal.c s_cache_hal_init_ctx)
+ * and puts that back after every flash / MMU operation (app start, NVS, OTA, code_alloc): the
+ * snapshot is taken again after each change, or the next such operation would undo it. */
+extern void s_cache_hal_init_ctx(void);
+#define L2AL_CTRL        (DR_REG_CACHE_BASE + 0x2b4)
+#define L2AL_ADDR(n)     (DR_REG_CACHE_BASE + 0x2b8 + 8 * (n))
+#define L2AL_SIZE(n)     (DR_REG_CACHE_BASE + 0x2bc + 8 * (n))
+#define L2AL_SCT_ENA(n)  (1u << (8 + (n)))
+#define L2AL_ENA         1u
+static portMUX_TYPE s_autoload_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static void autoload_set(int sct, uintptr_t a, size_t n)
+{
+    portENTER_CRITICAL(&s_autoload_lock);
+    uint32_t ctrl = REG_READ(L2AL_CTRL) & ~L2AL_SCT_ENA(sct);
+    REG_WRITE(L2AL_CTRL, ctrl);              /* section off before its range changes */
+    if (n) {
+        REG_WRITE(L2AL_ADDR(sct), (uint32_t)a);
+        REG_WRITE(L2AL_SIZE(sct), (uint32_t)n);
+        ctrl |= L2AL_SCT_ENA(sct);
+    }
+    if (ctrl & (L2AL_SCT_ENA(0) | L2AL_SCT_ENA(1) | L2AL_SCT_ENA(2) | L2AL_SCT_ENA(3))) ctrl |= L2AL_ENA;
+    else ctrl &= ~L2AL_ENA;
+    REG_WRITE(L2AL_CTRL, ctrl);
+    s_cache_hal_init_ctx();
+    portEXIT_CRITICAL(&s_autoload_lock);
+}
+
+static int mem_cache_autoload(int slot, const void *addr, size_t size)
+{
+    if (slot < 0 || slot >= PAPP_MEM_AUTOLOAD_SLOTS) return PAPP_E_ARG;
+    uintptr_t lo = SOC_EXTRAM_LOW, hi = SOC_EXTRAM_LOW + esp_psram_get_size();
+    uintptr_t a = 0, e = 0;
+    if (size) {
+        if (addr) { a = (uintptr_t)addr; e = a + size; }
+        else      { a = lo; e = hi; }
+        if (a < lo || e > hi || e <= a) return PAPP_E_ARG;
+        a &= ~(uintptr_t)(LX_CACHE_LINE - 1);
+        e = (e + LX_CACHE_LINE - 1) & ~(uintptr_t)(LX_CACHE_LINE - 1);
+    }
+    SVC_ENTER();
+    autoload_set(slot + 1, a, e - a);
+    ESP_LOGI(TAG, "L2 autoload slot %d: %s 0x%08x+%u (ctrl 0x%08" PRIx32 ")", slot, size ? "on" : "off",
+             (unsigned)a, (unsigned)(e - a), REG_READ(L2AL_CTRL));
+    SVC_LEAVE();
+    return PAPP_E_OK;
+}
+
+static void autoload_teardown(void)
+{
+    if (!(REG_READ(L2AL_CTRL) & (L2AL_SCT_ENA(1) | L2AL_SCT_ENA(2) | L2AL_SCT_ENA(3)))) return;
+    for (int s = 1; s <= PAPP_MEM_AUTOLOAD_SLOTS; s++) autoload_set(s, 0, 0);
+    ESP_LOGI(TAG, "L2 autoload off (ctrl 0x%08" PRIx32 ")", REG_READ(L2AL_CTRL));
+}
+
 static const papp_if_mem_t s_if_mem = {
     .hdr = { PAPP_IF_MEM, PAPP_IF_MEM_VER, sizeof(papp_if_mem_t) },
     .alloc     = mem_alloc,
@@ -466,6 +526,7 @@ static const papp_if_mem_t s_if_mem = {
     .code_alloc = mem_code_alloc,
     .code_free  = mem_code_free,
     .code_sync  = mem_code_sync,
+    .cache_autoload = mem_cache_autoload,
 };
 
 /* â”€â”€ Zipped ROMs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
@@ -1020,6 +1081,7 @@ void lx_svc_end_run(uint32_t *leaked_allocs, uint32_t *leaked_bytes, uint32_t *l
             code_release(&s_code[i]);
             na++;
         }
+    autoload_teardown();
 
     for (int i = 0; i < PAPP_FS_MAX_DIRS; i++)
         if (s_dirs[i]) {

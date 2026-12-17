@@ -109,6 +109,10 @@ int    papp_code_sync(void *code, size_t size)
 {
     return MEM->hdr.version >= 2 ? MEM->code_sync(code, size) : PAPP_E_UNSUPPORTED;
 }
+int    papp_mem_cache_autoload(int slot, const void *addr, size_t size)
+{
+    return MEM->hdr.version >= 4 ? MEM->cache_autoload(slot, addr, size) : PAPP_E_UNSUPPORTED;
+}
 
 const papp_if_disp_t *papp_if_disp(void) { return DISP; }
 

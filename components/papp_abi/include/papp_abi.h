@@ -181,7 +181,8 @@ typedef struct {
 /* ── MEM interface ──────────────────────────────────────────────────────── */
 
 #define PAPP_IF_MEM       PAPP_FOURCC('M', 'E', 'M', ' ')
-#define PAPP_IF_MEM_VER   3           /* v2: code_alloc / code_free / code_sync; v3: PAPP_MEM_LPRAM */
+#define PAPP_IF_MEM_VER   4           /* v2: code_alloc / code_free / code_sync; v3: PAPP_MEM_LPRAM;
+                                       * v4: cache_autoload */
 
 /* Abstract capabilities — mapped by the launcher, never ESP-IDF values. */
 #define PAPP_MEM_ANY      0u
@@ -207,7 +208,16 @@ typedef struct {
     void *(*code_alloc)(size_t size);
     void  (*code_free)(void *code);
     int   (*code_sync)(void *code, size_t size);     /* PAPP_E_OK, PAPP_E_ARG */
+    /* v4: the L2 cache's autoload over a PSRAM range: on a miss there the L2 also fetches the
+     * following lines. Faster for data read in order (textures, frame buffers, streamed tables),
+     * slower for scattered reads (a miss takes ~50% longer), so measure before keeping it.
+     * slot 0..PAPP_MEM_AUTOLOAD_SLOTS-1, one range each; size 0 = that slot off; addr NULL with
+     * size != 0 = all of the PSRAM. Turned off when the app ends. While any slot is on, the L2's
+     * manual preload doesn't finish (nothing in the SDK uses it). */
+    int   (*cache_autoload)(int slot, const void *addr, size_t size);  /* PAPP_E_OK, PAPP_E_ARG */
 } papp_if_mem_t;
+
+#define PAPP_MEM_AUTOLOAD_SLOTS 3
 
 /* ── FS interface ───────────────────────────────────────────────────────── */
 
