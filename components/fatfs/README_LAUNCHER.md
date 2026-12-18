@@ -63,3 +63,7 @@ two `ffconf.h` changes, and carry the diskio_sdmmc changes over (they are marked
   cache-line aligned (FatFS's sector window, apps' buffers); during Wi-Fi downloads esp_hosted holds that RAM and the
   allocation failed (0x101), so the write redone after a 4-bit -> 1-bit fallback was lost (17 Dec 2026, Store data pack
   on the 7" v3). Redo this when moving to another IDF version.
+- USB SD (docs/USB_SD_STORAGE.md): `vfs/vfs_fat_sdmmc.c` `lx_fat_sdcard_detach_for_usb()` (declared in `vfs/esp_vfs_fat.h`)
+  unmounts FatFS and the VFS path but keeps the card and its diskio registration; `diskio/diskio_sdmmc.c`
+  `ff_sdmmc_card_read()` / `ff_sdmmc_card_write()` (declared in `diskio_sdmmc.h`) give the USB drive mode the same
+  recovery as FatFS's transfers. Without them the v3.2 7"'s first 4-bit write timeout ended the PC's copy after 4 KB.

@@ -16,12 +16,16 @@
 #define STORAGE_MAGIC 0x53444D53u
 static RTC_NOINIT_ATTR uint32_t s_request;
 
-/* Limit the initial contribution to the reference 4.3" board, including v3.
- * Expand only after checking the device-port wiring on the other boards. */
+/* Boards whose DevLink USB-C port (USB-Serial-JTAG on PHY 0, as for HIDD) was tried as a USB drive.
+ * Others (Elecrow: DevLink on a UART bridge; Waveshare 3.5" / 7B: not tried) stay out until tried. */
 bool usb_storage_supported(void)
 {
+    static const char *const ok[] = { "guition_p4_43", "guition_p4_43_v3", "guition_p4_7", "guition_p4_7_v3",
+                                      "m5stack_tab5" };
     const char *id = bsp_info()->id;
-    return !strcmp(id, "guition_p4_43") || !strcmp(id, "guition_p4_43_v3");
+    for (size_t i = 0; i < sizeof(ok) / sizeof(ok[0]); i++)
+        if (!strcmp(id, ok[i])) return true;
+    return false;
 }
 
 bool usb_storage_requested(void)
@@ -77,16 +81,20 @@ void usb_storage_run(void)
         esp_restart();
     }
     bool seen_host = false;
-    int64_t held_since = 0, next_draw = 0;
+    int64_t held_since = 0, next_draw = 0, ejected_at = 0;
     for (;;) {
         lx_usbd_msc_poll();
         bool connected = lx_usbd_msc_connected();
         if (connected) seen_host = true;
         bool ejected = lx_usbd_msc_ejected();
         int64_t now = esp_timer_get_time();
+        /* The PC's own eject (START STOP UNIT, sent by Windows' Eject / macOS / Linux eject) is a safe
+         * end: back to the launcher on its own a moment later, no hand on the board needed. */
+        if (ejected && !ejected_at) ejected_at = now;
+        if (ejected_at && now - ejected_at >= 3000000) break;
         if (now >= next_draw) {
             draw(ejected ? "PC ejected the card" : connected ? "Connected to PC" : "Waiting for PC",
-                 ejected ? "Safe to return." : connected ? "Use Windows Explorer." : "Connect the DevLink USB port.",
+                 ejected ? "Returning to the launcher..." : connected ? "Use Windows Explorer." : "Connect the DevLink USB port.",
                  ejected || !seen_host);
             next_draw = now + 500000;
         }

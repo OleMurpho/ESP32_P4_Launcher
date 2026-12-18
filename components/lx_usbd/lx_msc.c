@@ -1,5 +1,6 @@
 /* TinyUSB MSC backend. The card has no mounted filesystem on the device.
- * All callbacks run from the single USB polling task. Writes are synchronous;
+ * All callbacks run from the single USB polling task. Writes are synchronous (through diskio_sdmmc:
+ * its 4-bit -> 1-bit recovery);
  * the only buffer is a DMA-capable bounce buffer, never a write-back cache. */
 #include "lx_msc.h"
 #include "esp_heap_caps.h"
@@ -94,10 +95,10 @@ static int32_t transfer(uint8_t lun, uint32_t lba, uint32_t offset,
         }
         esp_err_t err = ESP_OK;
         if (!write || skip || n != blocks * SECTOR)
-            err = sdmmc_read_sectors(s_card, s_buf, sector, blocks);
+            err = ff_sdmmc_card_read(s_card, s_buf, sector, blocks);
         if (err == ESP_OK && write) {
             memcpy(s_buf + skip, p, n);
-            err = sdmmc_write_sectors(s_card, s_buf, sector, blocks);
+            err = ff_sdmmc_card_write(s_card, s_buf, sector, blocks);
         } else if (err == ESP_OK) {
             memcpy(p, s_buf + skip, n);
         }

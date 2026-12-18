@@ -466,7 +466,8 @@ esp_err_t lx_fat_sdcard_detach_for_usb(const char *base_path, sdmmc_card_t **out
         if (f_mount(NULL, drv, 0) != FR_OK) return ESP_FAIL;
         esp_err_t err = esp_vfs_fat_unregister_path(base_path);
         if (err != ESP_OK) return err;
-        ff_diskio_unregister(ctx->pdrv);
+        /* The card stays registered with diskio_sdmmc: ff_sdmmc_card_read/_write (USB SD) go through
+         * its recovery (stuck transfer -> STOP, 4-bit -> 1-bit) like FatFS's own transfers. */
         *out_card = ctx->card;
         free(ctx->base_path);
         free(ctx);

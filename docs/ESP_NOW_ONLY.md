@@ -29,4 +29,6 @@ from other vendors may have different autonomous connection behaviour.
 - Turn the mode off, restart and verify the saved network reconnects.
 - Confirm normal mode is the default and existing Wi-Fi/app behavior unchanged.
 
-No full firmware build or hardware test has been performed for this draft.
+Tested (PR #159): Guition 7" v3.2 in this mode, start(6) -> channel 6, ping/pong with a 7" v1.0
+on channel 11 (50/50); off + restart rejoins the saved network. Not tried: another board in this mode on
+other channels, app NET scan/join/SoftAP refusals.

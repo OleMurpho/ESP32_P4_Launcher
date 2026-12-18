@@ -16,7 +16,12 @@ launcher/                 ESP-IDF project (factory app; main.c + home.c = LVGL h
                           Settings top right: Unmount SD (web file manager stopped, bsp_sdcard_unmount = FatFS unmount with the SDMMC host
                           kept for the C6 + card power off; then Wait for a card (seen out, then in) or Back to launcher: the button says
                           Mount SD) and Shut down (USB ejected, SD unmounted, bsp_power_off: Tab5 = IOX2 P4 off pulse on battery; else
-                          "Safe to switch off" + Restart, the 4.3" = hold its power button ~10 s);
+                          "Safe to switch off" + Restart, the 4.3" = hold its power button ~10 s); USB SD (usb_storage.c,
+                          docs/USB_SD_STORAGE.md; Guition 4.3"/7" + Tab5) = restart into a USB drive mode on the DevLink port:
+                          RTC request, app_main runs it right after bsp_init (no C6, DevLink or file users), FatFS detached
+                          (lx_fat_sdcard_detach_for_usb), components/lx_usbd/lx_msc.c = TinyUSB MSC through ff_sdmmc_card_read/
+                          _write (diskio_sdmmc's 4-bit -> 1-bit recovery: the v3.2 7" needs it), PID 0x82F1; back on the PC's
+                          eject (+3 s) or a 2 s hold;
                           first home tile: categories, app pages, install/update/remove, Game data packs; home_ui.h = what it uses from home.c);
                           setup.c = first-start setup (docs/SETUP_PLAN.md): opens at boot with no apps and no config/setup.txt
                           (not after a crash): storage (SD / USB, folders made), time zone, network, clock, tips; Settings "Run setup";
@@ -175,7 +180,9 @@ components/lx_net/        Wi-Fi station, NTP, time zone via the ESP32-C6 (esp_ho
                           Waveshare 3.5" too, on test images, their C6 keeps its own 2.x SPI / 1.4 firmware), 2.12.13 on waveshare_p4_rpi_dsi); a C6 update takes ~3.5 min at the 7"'s 10 MHz SDIO;
                           lx_c6 = the C6's firmware: version (DevLink info c6_fw) and update from /sd/update/c6.bin or the release;
                           saved network = /sd/config/wifi.txt (ssid=/password= lines; NVS "net" = pre-0.24, moved to the card at boot)
-                          join = all-channel scan, strongest AP of the SSID (mesh/repeaters share one); no address 20 s after joining = rejoin
+                          join = all-channel scan, strongest AP of the SSID (mesh/repeaters share one); no address 20 s after joining = rejoin;
+                          Settings -> Wi-Fi "ESP-NOW only" (NVS "espnow_only", from the next boot; docs/ESP_NOW_ONLY.md) = no scan, join or
+                          reconnect, NET scan/join/SoftAP refused, ESPN start(channel) gets that channel (else an error)
 components/eth_ip101/     IP101 RMII Ethernet on the P4's EMAC (bsp_ethernet_init/_info, weak defaults in components/bsp): Elecrow AIO
                           and the Guition 7" (RJ45; pins as Espressif's P4 Function EV board: MDC 31, MDIO 52, reset 51, clock 50);
                           DHCP, route preferred over Wi-Fi; DNS servers per interface (CONFIG_ESP_NETIF_SET_DNS_PER_DEFAULT_NETIF: unplugged = the Wi-Fi's again, `net` shows "dns in use"); esp_eth_start on its own task (no cable = 4 s auto-negotiation)

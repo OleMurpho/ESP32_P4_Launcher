@@ -247,6 +247,30 @@ static DRESULT ff_sdmmc_ioctl (BYTE pdrv, BYTE cmd, void* buff)
     return RES_ERROR;
 }
 
+/* launcher: raw sector I/O for the USB SD mode (components/lx_usbd/lx_msc.c), FatFS unmounted, card
+ * still registered here: the same recovery and single-block writes as FatFS's transfers (the v3.2 7"
+ * card times out on 4-bit writes; without the fallback the PC's copy stopped after 4 KB). */
+static int ff_sdmmc_pdrv_of(const sdmmc_card_t *card)
+{
+    for (int i = 0; i < FF_VOLUMES; i++)
+        if (card && s_cards[i] == card) return i;
+    return -1;
+}
+
+esp_err_t ff_sdmmc_card_read(sdmmc_card_t *card, void *buf, size_t sector, size_t count)
+{
+    int p = ff_sdmmc_pdrv_of(card);
+    if (p < 0) return ESP_ERR_INVALID_STATE;
+    return ff_sdmmc_read((BYTE)p, buf, (DWORD)sector, (UINT)count) == RES_OK ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t ff_sdmmc_card_write(sdmmc_card_t *card, const void *buf, size_t sector, size_t count)
+{
+    int p = ff_sdmmc_pdrv_of(card);
+    if (p < 0) return ESP_ERR_INVALID_STATE;
+    return ff_sdmmc_write((BYTE)p, buf, (DWORD)sector, (UINT)count) == RES_OK ? ESP_OK : ESP_FAIL;
+}
+
 void ff_sdmmc_set_disk_status_check(BYTE pdrv, bool enable)
 {
     s_disk_status_check_en[pdrv] = enable;

@@ -6,9 +6,9 @@
 static uint8_t media[16 * 512];
 static bool fail;
 static int sense;
-esp_err_t sdmmc_read_sectors(sdmmc_card_t *c, void *b, size_t l, size_t n)
+esp_err_t ff_sdmmc_card_read(sdmmc_card_t *c, void *b, size_t l, size_t n)
 { (void)c; assert(l+n<=16); assert((uintptr_t)b%128==0); if(fail)return ESP_FAIL; memcpy(b,media+l*512,n*512); return ESP_OK; }
-esp_err_t sdmmc_write_sectors(sdmmc_card_t *c,const void *b,size_t l,size_t n)
+esp_err_t ff_sdmmc_card_write(sdmmc_card_t *c,const void *b,size_t l,size_t n)
 { (void)c; assert(l+n<=16); assert((uintptr_t)b%128==0); if(fail)return ESP_FAIL; memcpy(media+l*512,b,n*512); return ESP_OK; }
 void tud_msc_set_sense(uint8_t lun,uint8_t key,uint8_t asc,uint8_t ascq)
 { (void)lun; (void)asc; (void)ascq; sense=key; }
