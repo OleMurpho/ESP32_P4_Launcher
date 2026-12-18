@@ -171,7 +171,7 @@ Store, with diagrams. GitHub shows HTML as source, so download the file and open
 - Wi-Fi file manager: a web page for the SD card, started from the Wi-Fi screen and protected by a PIN
 - USB SD: Settings -> USB SD restarts the board as a USB drive on its USB-C port, to copy files from a PC
   (Guition 4.3" and 7", Tab5; about 1 MB/s; eject on the PC and the board comes back on its own)
-- ESP-NOW only: a Wi-Fi setting that keeps the radio off networks, so ESP-NOW apps choose their channel
+- Wi-Fi on/off: turn off Wi-Fi networking without a reboot so ESP-NOW apps can choose their channel. See [Wi-Fi and ESP-NOW](docs/ESP_NOW_ONLY.md).
 - Screenshots: Select + Y saves a BMP to `/sd/screenshots`
 - Game menu: every emulator has the same launcher-drawn menu (Resume, Save, Load, Restart, Delete save,
   Volume, Exit), and HOME pauses any game for volume, a screenshot or quitting

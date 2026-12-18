@@ -400,6 +400,16 @@ int papp_espn_set_only(bool enabled)
     return ESPN->set_only(enabled);
 }
 
+int papp_wifi_is_enabled(void)
+{
+    int only = papp_espn_get_only();
+    return only < 0 ? only : (only == 0);
+}
+int papp_wifi_set_enabled(bool enabled)
+{
+    return papp_espn_set_only(!enabled);
+}
+
 /* papp_irq_thread: a thread on the interrupt's core that calls fn per event until h is detached or the
  * app is asked to exit */
 typedef struct { papp_irq_t *h; papp_irq_fn_t fn; void *arg; } irq_thr_t;

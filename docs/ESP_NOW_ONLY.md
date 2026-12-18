@@ -1,51 +1,42 @@
-# ESP-NOW only (experimental)
+# Wi-Fi on/off and ESP-NOW (experimental)
 
-Settings → Wi-Fi and time → ESP-NOW only. Toggle to apply without restarting the device. A pending transition waits
-for any in-progress blocking scan to finish, then stops/restarts Wi-Fi
-(not the P4 or C6), cancels retries, and persists the setting. This keeps the saved SSID/password untouched, but suppresses
-the launcher's scanning, auto-join and reconnect policy, including app NET
-scans, STA joins and SoftAP requests. Ethernet is unchanged. The C6
-hosted link and the Wi-Fi radio remain available on demand for ESPN.
-Normal Wi-Fi operation resumes after switching off; the saved network is
-joined again. Ethernet is unchanged.
+In Settings → Wi-Fi and time, toggle **Wi-Fi: on/off** without restarting the board.
+Off disables Wi-Fi networking (scans, STA joins/reconnects and SoftAP) but leaves
+saved credentials and Ethernet unchanged. ESP-NOW can still use the radio.
+Turning Wi-Fi back on resumes normal operation and reconnects to the saved network.
+A transition waits for a blocking scan, if any, before changing the setting.
 
-An ESPN app can request an allowed channel with start(channel). In this
-mode the launcher fails with PAPP_E_IO if an explicit request returned a
-different channel, instead of treating the old channel as success.
-The app can choose its own channel: there is no global fixed channel.
-Channel 0 continues to mean the existing channel.
+With Wi-Fi off, an ESPN app can request an allowed channel via `start(channel)`.
+An explicit channel mismatch returns `PAPP_E_IO`; channel 0 still means the
+current channel. The setting does not remove interference from other networks.
+The C6 firmware must support ESPN; firmware from other vendors may behave differently.
 
-This only controls the launcher's Wi-Fi operations, not interference
-from nearby Wi-Fi networks. The C6 firmware must support ESPN; firmware
-from other vendors may have different autonomous connection behaviour.
+## PAPP control
 
-## PAPP control (ESPN interface v2)
+- `papp_wifi_is_enabled()`: returns 1 when Wi-Fi networking is enabled, 0 when
+  disabled, or a negative `PAPP_E_*` value. An enabled network policy does not
+  imply that the board is associated with an access point.
+- `papp_wifi_set_enabled(bool enabled)`: changes the global, persistent Wi-Fi
+  setting without reboot. Returns `PAPP_E_OK` or a negative error. Stop an
+  active ESPN session before changing the setting; otherwise a change returns
+  `PAPP_E_LIMIT`. During a transition, the getter can return `PAPP_E_LIMIT`.
 
-The appended `get_only()` and `set_only(bool)` members are optional. The SDK
-keeps the minimum import version at 1, so previously built PAPPs need no
-recompile, and new apps can still run on older firmware. The SDK helpers
-check both interface version and size before calling the new functions:
+For an opt-in workflow like PontCNC Gate, read the setting before changing it.
+If the getter returns a negative value, do not interpret it as on/off. If the
+app disables Wi-Fi successfully, it can start ESPN on the chosen channel.
+On normal exit, stop ESPN first, then restore the saved setting. On timeout or
+app exit a queued transition may finish later; check the resulting state before
+taking further action. The SDK does not restore the setting automatically.
 
-```c
-int mode = papp_espn_get_only();  // 0 normal, 1 only, negative if unavailable
-if (mode == 0) {
-    int r = papp_espn_set_only(true); // wait for transition, persist in NVS
-    if (r != PAPP_E_OK) { /* report the failure to the user */ }
-}
-// Start ESPN on the chosen channel only after a successful transition.
-```
-
-To restore normal Wi-Fi, call `papp_espn()->stop()` if a session is active,
-then `papp_espn_set_only(false)`. An active session must be stopped before
-changing the mode (the API returns PAPP_E_LIMIT otherwise). On timeout or
-app exit a queued transition may finish later: check the resulting mode
-before starting a session. The setting is global and persistent, not an
-app-local preference. Apps should expose an explicit user control rather
-than silently changing it. The policy does not hide the saved file from
-filesystem APIs, and is not a security boundary.
+The new helpers use the existing optional ESPN v2 `get_only`/`set_only` slots
+with inverse polarity. The existing `papp_espn_get_only()` and
+`papp_espn_set_only()` names remain supported, and the ESPN import minimum stays
+at v1. Previously compiled PAPPs need no rebuild. On earlier firmware without
+the necessary slots, the new helpers return `PAPP_E_UNSUPPORTED`. This policy
+is not a security boundary and does not change file access.
 
 ## Test plan (requires a device)
-- Save a working network; enable the option while connected and during a scan,
+- Save a working network; turn Wi-Fi off while connected and during a scan,
   confirm no P4 reboot; then power cycle, open Wi-Fi
   settings: no scan, association, retry or DHCP; saved credentials intact.
 - Use USB DevLink and ESPN app; test start(1), start(6), start(8), start(11),
@@ -54,8 +45,8 @@ filesystem APIs, and is not a security boundary.
 - Test scan requests (UI/NET/diagnostic), NET join, SoftAP, failed radio start,
   pause/resume, app exit and relaunch. Check for unwanted channel excursions
   with Wi-Fi capture or a second radio.
-- Turn the mode off and verify the saved network reconnects without reboot.
-- From a PAPP, enable/disable using the SDK helpers, before and after a stopped
+- Turn Wi-Fi back on and verify the saved network reconnects without reboot.
+- From a PAPP, toggle Wi-Fi using the SDK helpers, before and after a stopped
   ESPN session. Confirm legacy PAPP binaries still run and older firmware
   reports PAPP_E_UNSUPPORTED for the new helpers.
 - Confirm normal mode is the default and existing Wi-Fi/app behavior unchanged.

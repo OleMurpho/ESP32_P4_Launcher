@@ -1220,10 +1220,10 @@ static void on_wifi_scan(lv_event_t *ev)
 
 static void wifi_mode_refresh(void)
 {
-    bool active = lx_net_espnow_only(), pending = lx_net_mode_pending();
-    lv_label_set_text(lv_obj_get_child(s_wifi_mode, 0), active ? "ESP-NOW only: on" : "ESP-NOW only: off");
-    lv_label_set_text(s_wifi_mode_note, pending ? "Changing radio mode..." :
-                     active ? "Wi-Fi scans and joins disabled." : "Normal Wi-Fi operation.");
+    bool enabled = !lx_net_espnow_only(), pending = lx_net_mode_pending();
+    lv_label_set_text(lv_obj_get_child(s_wifi_mode, 0), enabled ? "Wi-Fi: on" : "Wi-Fi: off");
+    lv_label_set_text(s_wifi_mode_note, pending ? "Changing Wi-Fi setting..." :
+                     enabled ? "Wi-Fi scans and joins enabled." : "Wi-Fi scans and joins disabled.");
     if (pending) lv_obj_add_state(s_wifi_mode, LV_STATE_DISABLED);
     else lv_obj_remove_state(s_wifi_mode, LV_STATE_DISABLED);
     if (wifi_locked()) {
@@ -1252,7 +1252,7 @@ static void on_wifi_mode(lv_event_t *ev)
     s_wifi_scanning = false;
     focus_clear_list();
     lv_obj_clean(s_wifi_list);
-    lv_list_add_text(s_wifi_list, "Changing radio mode...");
+    lv_list_add_text(s_wifi_list, "Changing Wi-Fi setting...");
     wifi_mode_refresh();
     wifi_focus();
 }
@@ -1270,8 +1270,8 @@ static void on_wifi_open(lv_event_t *ev)
     else {
         focus_clear_list();
         lv_obj_clean(s_wifi_list);
-        lv_list_add_text(s_wifi_list, lx_net_mode_pending() ? "Changing radio mode..." :
-                         "ESP-NOW only: app controls the radio channel.");
+        lv_list_add_text(s_wifi_list, lx_net_mode_pending() ? "Changing Wi-Fi setting..." :
+                         "Wi-Fi off. ESP-NOW apps can still use the radio.");
         wifi_focus();
     }
 }
@@ -1428,7 +1428,7 @@ static void build_wifi_screens(void)
     lv_obj_set_style_outline_width(s_wifi_tz, 3, LV_STATE_FOCUSED);
     lv_obj_set_style_outline_color(s_wifi_tz, C_ACCENT, LV_STATE_FOCUSED);
     lv_obj_add_event_cb(s_wifi_tz, on_wifi_tz, LV_EVENT_VALUE_CHANGED, NULL);
-    s_wifi_mode = wifi_button(s_wifi_scr, 24, 154, 264, "ESP-NOW only: off", on_wifi_mode);
+    s_wifi_mode = wifi_button(s_wifi_scr, 24, 154, 264, "Wi-Fi: on", on_wifi_mode);
     s_wifi_mode_note = label(s_wifi_scr, &lv_font_montserrat_16, C_DIM, "");
     lv_obj_set_pos(s_wifi_mode_note, 304, 168);
     wifi_mode_refresh();
@@ -1693,7 +1693,7 @@ static void wifi_tick(void)
         if (lx_net_mode_error() != ESP_OK)
             lv_label_set_text(s_wifi_mode_note, "Could not change mode; retry.");
         if (lx_net_espnow_only())
-            lv_list_add_text(s_wifi_list, "ESP-NOW only: app controls the radio channel.");
+            lv_list_add_text(s_wifi_list, "Wi-Fi off. ESP-NOW apps can still use the radio.");
         else lv_list_add_text(s_wifi_list, "Wi-Fi available. Tap Scan for networks.");
         wifi_focus();
         web_refresh();
