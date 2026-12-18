@@ -2106,7 +2106,7 @@ static void refresh_info(void)
     }
     lv_label_set_text(s_info, buf);
     bool eject_hidden = usb_count == 0;
-    if (eject_hidden == lv_obj_has_flag(s_eject_btn, LV_OBJ_FLAG_HIDDEN)) {
+    if (eject_hidden != lv_obj_has_flag(s_eject_btn, LV_OBJ_FLAG_HIDDEN)) {     /* only when it changes */
         if (!eject_hidden) lv_obj_remove_flag(s_eject_btn, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(s_eject_btn, LV_OBJ_FLAG_HIDDEN);
         if (lv_screen_active() == s_settings && !upd_box_open() && !s_sd_box) settings_focus_list();   /* not under a dialog */
