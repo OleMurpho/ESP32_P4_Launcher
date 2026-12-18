@@ -8,6 +8,7 @@ apps.json next to them. --publish uploads them to the "apps" release on GitHub.
     python apps/build_all.py                       # build the apps first
     python tools/make_apps_release.py [--out build/apps_release] [--publish]
     python tools/make_apps_release.py --keep-apps --publish   # CI: community/store.json/gamepads/gamenames only
+    python tools/make_apps_release.py --keep-apps --data --publish   # the same + the data packs rebuilt from SDcard/
 
 .github/workflows/store.yml runs the --keep-apps form on every push to main that changes community/,
 apps/store.json, SDcard/config/gamepads.txt or SDcard/roms/neogeo/gamenames.txt, so a merged community PR reaches the Store by itself.
@@ -47,7 +48,10 @@ app's own url is used. Launchers before 0.25 ignore this list.
 data: free game data packs (DATA below, from SDcard/), uploaded as data_<name>.zip: the launcher (0.50+) unpacks
 one into <volume>/<folder> (files already there are kept) and counts it installed when <folder>/<check> exists.
 The zips are made the same way every time (sorted, fixed dates), so an unchanged pack keeps its checksum.
-Older launchers ignore this list. --keep-apps keeps the published packs.
+Older launchers ignore this list. --keep-apps keeps the published packs (--data: rebuilds them).
+
+apps.json is written without spaces: launchers 0.23 - 0.41.0 read at most 64 KB of it (the indented form
+reached 65,492 bytes with 91 apps). A publish over 64 KB is refused.
 """
 import argparse
 import hashlib
@@ -97,6 +101,7 @@ DATA = [
          description="gngeo_data.zip, which the Neo Geo emulator needs. The neogeo.zip BIOS is still your own."),
 ]
 SDCARD = os.path.join(ROOT, "SDcard")
+OLD_LAUNCHER_MAX = 64 * 1024    # CATALOGUE_MAX of launchers 0.23 - 0.41.0
 
 # What the catalogue is made of besides the built apps: these must match origin/main when publishing
 SYNCED = ["community", "apps/store.json", "SDcard/config/gamepads.txt", "SDcard/roms/neogeo/gamenames.txt",
@@ -195,6 +200,8 @@ def main():
     ap.add_argument("--keep-apps", action="store_true", help="take the project's apps from the published "
                     "catalogue instead of build/apps (nothing built, their files not uploaded again); "
                     "community apps, store.json descriptions, gamepads.txt and gamenames.txt are refreshed. For CI")
+    ap.add_argument("--data", action="store_true", help="with --keep-apps: build the data packs from SDcard/ "
+                    "instead of keeping the published ones")
     args = ap.parse_args()
     base = args.base if args.base.endswith("/") else args.base + "/"
     os.makedirs(args.out, exist_ok=True)
@@ -337,7 +344,7 @@ def main():
         print(f"{app['name']:16s} {app['version']:8s} community, by {entry['author']}")
 
     data = []
-    if args.keep_apps:
+    if args.keep_apps and not args.data:
         data = live.get("data", [])
         for d in data:
             print(f"data {d['id']:16s} {d['version']:8s} (as published)")
@@ -388,15 +395,20 @@ def main():
             catalogue["pads"] = pads_map
             print(f"pads: {len(pads_map)} picture files")
     with open(os.path.join(args.out, "apps.json"), "w") as f:
-        json.dump(catalogue, f, indent=1)
+        json.dump(catalogue, f, separators=(",", ":"))   # no spaces: see OLD_LAUNCHER_MAX
     files.append("apps.json")
-    print(f"{len(apps)} apps and {len(community)} community apps in {args.out}")
+    size = os.path.getsize(os.path.join(args.out, "apps.json"))
+    print(f"{len(apps)} apps and {len(community)} community apps in {args.out}, apps.json {size:,} bytes")
+    if size > OLD_LAUNCHER_MAX:
+        print(f"warning: apps.json is over {OLD_LAUNCHER_MAX:,} bytes: launchers 0.23 - 0.41.0 can't read it")
 
     paths = [os.path.join(args.out, n) for n in files]
     if not args.publish:
         print(f"\npublish with: python tools/make_apps_release.py --publish")
         return
     problems = check_git_sync() + check_live(catalogue)
+    if size > OLD_LAUNCHER_MAX:
+        problems.append(f"apps.json is {size:,} bytes: launchers 0.23 - 0.41.0 read at most {OLD_LAUNCHER_MAX:,}")
     if problems:
         print("\nnot published, the catalogue is out of sync:\n- " + "\n- ".join(problems))
         if not args.force:
