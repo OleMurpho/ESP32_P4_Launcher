@@ -88,6 +88,9 @@ bool lx_appstore_take_stream(void **image, size_t *image_len);
 lx_appstore_state_t lx_appstore_state(void);
 void lx_appstore_reset(void);           /* result read: back to IDLE */
 int lx_appstore_percent(void);
+/* While a fetch runs: the catalogue has been read (apps and data packs final; the
+ * data files and icons are still coming). Then lx_appstore_app() may be copied. */
+bool lx_appstore_listed(void);
 const char *lx_appstore_error(void);
 
 /* Bytes of the codec modules app a needs that the card doesn't have yet (by file size) */

@@ -7,8 +7,11 @@ copy `SDcard/` from GitHub onto the card by hand and find **Install all** in the
 Status (2026-12-18): steps 1-4 built (launcher/main/setup.c) and tested on the 7" v3 with its own card, setup opened
 over DevLink: every screen; the launcher update from a local test server (restart, then on at Choose from
 config/setup_resume.txt); Choose and Install from a local test catalogue (a failed item, Try again); step 4: every
-screen walked with an injected gamepad (D-pad, A, B) and the time zone with injected keys. Not yet tested: a real
-first start on an empty card, the "insert a card" wait, joining a network from setup, Cancel during installs, the
+screen walked with an injected gamepad (D-pad, A, B) and the time zone with injected keys. A first install on a
+fresh 7" v1 (card without apps or config/) by touch: setup opened by itself, joined a network from setup, installed
+the 11 Tools. That run waited 4.5 min on "Reading the app list..." (the Store's first read also saves all 90 icons,
+~2.5 s each): now the list shows once the catalogue is read, and installs picked meanwhile wait for the icons
+("Getting the app icons first... N%"). Not yet tested: the "insert a card" wait, Cancel during installs, the
 4.3" / Tab5 / 3.5" screens. The live catalogue has no data packs yet (Choose shows no "Free game data" row): they go
 to the Store with 0.50.
 

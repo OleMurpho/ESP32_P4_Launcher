@@ -84,6 +84,7 @@ static bool s_cat_ok;                   /* the catalogue has been read */
 static lx_appstore_data_t *s_dat;       /* LX_APPSTORE_DATA_MAX, in PSRAM: the data packs */
 static int s_ndat;
 static bool s_fetching, s_changed, s_streaming;
+static bool s_cat_early;               /* this fetch's catalogue taken before its icons */
 static bool s_fetch_failed;            /* the last catalogue read failed */
 static int16_t s_queue[NKEYS];          /* keys: catalogue index or DATA_KEY(); int16_t: it is in internal RAM */
 static int s_nqueue;
@@ -428,7 +429,21 @@ static void install_add(int key)
     if (!s_nqueue && s_doing < 0) s_fails = 0;
     s_result[key] = STORE_Q_NONE;
     s_queue[s_nqueue++] = key;
-    install_next();
+    if (!s_fetching) install_next();    /* else when the fetch is done */
+}
+
+/* Copies the catalogue lx_appstore has read (DONE, or listed while the fetch runs) */
+static void cat_take(void)
+{
+    if (!s_cat) s_cat = heap_caps_calloc(LX_APPSTORE_MAX, sizeof(lx_appstore_app_t), MALLOC_CAP_SPIRAM);
+    if (!s_cat) abort();
+    s_ncat = lx_appstore_count();
+    for (int i = 0; i < s_ncat; i++) s_cat[i] = *lx_appstore_app(i);
+    if (!s_dat) s_dat = heap_caps_calloc(LX_APPSTORE_DATA_MAX, sizeof(*s_dat), MALLOC_CAP_SPIRAM);
+    if (!s_dat) abort();
+    s_ndat = lx_appstore_data_count();
+    for (int i = 0; i < s_ndat; i++) s_dat[i] = *lx_appstore_data(i);
+    s_cat_ok = true;
 }
 
 static void fetch(void)
@@ -1228,7 +1243,12 @@ void store_queue_cancel(void)
 
 int store_catalogue_status(void)
 {
-    return s_fetching ? STORE_CAT_READING : s_cat_ok ? STORE_CAT_READY : s_fetch_failed ? STORE_CAT_FAILED : STORE_CAT_NONE;
+    return s_fetching && !s_cat_early ? STORE_CAT_READING : s_cat_ok ? STORE_CAT_READY : s_fetch_failed ? STORE_CAT_FAILED : STORE_CAT_NONE;
+}
+
+int store_fetch_percent(void)
+{
+    return s_fetching ? lx_appstore_percent() : -1;
 }
 
 void store_fetch_now(void)
@@ -1326,6 +1346,13 @@ void store_tick(void)
         fetch();
     }
     lx_appstore_state_t st = lx_appstore_state();
+    if (st == LX_APPSTORE_BUSY && s_fetching && !s_cat_early && lx_appstore_listed()) {
+        cat_take();                     /* the list now; the data files and icons are still coming */
+        s_cat_early = true;
+        items_refresh();
+        ESP_LOGI(TAG, "catalogue listed: %d apps (icons still coming)", s_ncat);
+        redraw();
+    }
     if (st == LX_APPSTORE_BUSY) {
         int pct = lx_appstore_percent();
         if (pct == shown) return;
@@ -1374,15 +1401,8 @@ void store_tick(void)
     if (s_fetching) {
         s_fetching = false;
         if (st == LX_APPSTORE_DONE) {
-            if (!s_cat) s_cat = heap_caps_calloc(LX_APPSTORE_MAX, sizeof(lx_appstore_app_t), MALLOC_CAP_SPIRAM);
-            if (!s_cat) abort();
-            s_ncat = lx_appstore_count();
-            for (int i = 0; i < s_ncat; i++) s_cat[i] = *lx_appstore_app(i);
-            if (!s_dat) s_dat = heap_caps_calloc(LX_APPSTORE_DATA_MAX, sizeof(*s_dat), MALLOC_CAP_SPIRAM);
-            if (!s_dat) abort();
-            s_ndat = lx_appstore_data_count();
-            for (int i = 0; i < s_ndat; i++) s_dat[i] = *lx_appstore_data(i);
-            s_cat_ok = true;
+            if (!s_cat_early) cat_take();
+            s_cat_early = false;
             bool pads = lx_appstore_gamepads_updated();
             if (pads) lx_input_pad_reload_maps();
             items_refresh();
@@ -1393,9 +1413,11 @@ void store_tick(void)
             s_fetch_failed = true;
             items_refresh();
         }
+        s_cat_early = false;
         ESP_LOGI(TAG, "catalogue %s: %d apps, %d updates", st == LX_APPSTORE_DONE ? "read" : "failed",
                  s_ncat, s_updates);
         redraw();
+        install_next();                 /* what was picked while it ran */
         return;
     }
     if (s_doing < 0) return;

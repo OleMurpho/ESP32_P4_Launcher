@@ -37,5 +37,6 @@ typedef struct {
 } store_entry_t;
 enum { STORE_CAT_NONE, STORE_CAT_READING, STORE_CAT_READY, STORE_CAT_FAILED };
 int store_catalogue_status(void);       /* STORE_CAT_* */
+int store_fetch_percent(void);         /* the catalogue read's data files and icons, -1 = not reading */
 void store_fetch_now(void);             /* read the catalogue again (network up, Store idle) */
 int store_entries(store_entry_t *out, int max);

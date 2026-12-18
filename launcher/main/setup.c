@@ -868,7 +868,7 @@ static void build_choose(void)
         lv_obj_t *d = ui_label(row, &lv_font_montserrat_14, C_DIM, g == STORE_G_COMMUNITY && names[0] ?
                                "Shared by other people, not reviewed by the project" : names);
         lv_label_set_long_mode(d, LV_LABEL_LONG_DOT);
-        lv_obj_set_width(d, 680 + ui_dx());
+        lv_obj_set_size(d, 680 + ui_dx(), lv_font_get_line_height(&lv_font_montserrat_14));   /* one line, "..." */
         lv_obj_set_pos(d, 58, 36);
         if (have == n) {
             s_tick[g] = false;
@@ -983,6 +983,9 @@ static void install_watch(void)
     char sum[96];
     if (failed) snprintf(sum, sizeof(sum), "%d of %d installed, %d failed", done, s_ninst, failed);
     else snprintf(sum, sizeof(sum), "%d of %d installed", done, s_ninst);
+    int icons = store_fetch_percent();
+    if (icons >= 0 && left)                         /* the catalogue read is still saving the icons */
+        snprintf(sum + strlen(sum), sizeof(sum) - strlen(sum), ".  Getting the app icons first... %d%%", icons);
     lv_label_set_text(s_inst_sum, sum);
     if (left || store_queue_busy() || s_inst_end) return;
     s_inst_end = true;                              /* all through: Next (and Try again) */

@@ -62,6 +62,7 @@ static const char *TAG = "lx_appstore";
 
 static volatile lx_appstore_state_t s_state;
 static volatile int s_percent;
+static volatile bool s_listed;          /* this fetch has parsed the catalogue */
 static char s_error[96], s_why[40];
 static lx_appstore_app_t *s_apps;
 static int s_count;
@@ -124,6 +125,7 @@ void lx_appstore_reset(void)
     s_state = LX_APPSTORE_IDLE;
 }
 int lx_appstore_percent(void)                { return s_percent; }
+bool lx_appstore_listed(void)                { return s_listed; }
 const char *lx_appstore_error(void)          { return s_error; }
 int lx_appstore_count(void)                  { return s_count; }
 bool lx_appstore_newer(const char *a, const char *b) { return lx_version_newer(a, b); }
@@ -526,6 +528,7 @@ static void fetch_task(void *arg)
         }
         parse_data(cJSON_GetObjectItem(j, "data"));
         ESP_LOGI(TAG, "catalogue: %d apps, %d community, %d data packs", own, s_count - own, s_ndata);
+        s_listed = true;                /* the list can be shown: data files and icons follow */
         data_files_sync(j);
         cJSON_Delete(j);                /* not needed for the icons: free it before their downloads */
         j = NULL;
@@ -544,6 +547,8 @@ void lx_appstore_fetch(void)
         fail("Out of memory.");
         return;
     }
+    s_listed = false;
+    s_percent = 0;
     s_state = LX_APPSTORE_BUSY;
     if (xTaskCreate(fetch_task, "lx_appstore", 10240, NULL, 3, NULL) != pdPASS) fail("Out of memory.");
 }
