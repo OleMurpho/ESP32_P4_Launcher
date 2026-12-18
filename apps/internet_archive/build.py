@@ -15,7 +15,7 @@ NATIVE = APP / "native"
 sys.path.insert(0, str(SDK / "tools"))
 import papp_build  # noqa: E402
 
-# Reuse the repository's pinned LVGL 9.2.2 from ESP-IDF managed components.
+# Reuse the repository's pinned LVGL 9.6.1 from ESP-IDF managed components.
 sys.path.insert(0, str(ROOT / "apps" / "education"))
 import edubuild  # noqa: E402
 

@@ -1,4 +1,4 @@
-/* LVGL 9.2.2 configuration for the Internet Archive app: only what differs from LVGL's
+/* LVGL 9.6.1 configuration for the Internet Archive app: only what differs from LVGL's
  * defaults (lv_conf_template.h / lv_conf_internal.h); everything else keeps its default. */
 #ifndef LV_CONF_H
 #define LV_CONF_H

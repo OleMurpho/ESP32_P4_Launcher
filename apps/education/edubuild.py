@@ -30,16 +30,17 @@ FOLDER_ICON = os.path.join(ROOT, "apps", "common", "icons", "folder_education.pn
 
 LVGL_DIR = os.path.join(ROOT, "launcher", "managed_components", "lvgl__lvgl")
 LVGL_SKIP = ("drivers", "libs/", "draw/nxp", "draw/renesas", "draw/sdl", "draw/vg_lite", "others/vg_lite_tvg",
+             "draw/espressif", "draw/eve", "draw/nanovg", "draw/nema_gfx", "draw/opengles", "draw/sifli", "draw/dma2d",
              "stdlib/micropython", "stdlib/rtthread", "osal/lv_")    # not used: GPUs, OS ports, image libraries
 LVGL_KEEP = ("libs/bin_decoder/",)            # lv_init needs LVGL's own image format
 
 
 def lvgl(sources, kw):
-    """Adds LVGL (the launcher's copy, 9.2.2, from launcher/managed_components) to an app's build.
+    """Adds LVGL (the launcher's copy, 9.6.1, from launcher/managed_components) to an app's build.
     lv_conf.h goes beside the app's sources. Returns the sources with LVGL's appended."""
     src = os.path.join(LVGL_DIR, "src")
     if not os.path.isdir(src):
-        sys.exit("LVGL not found: run `idf.py reconfigure` in launcher/ once (it fetches LVGL 9.2.2)")
+        sys.exit("LVGL not found: run `idf.py reconfigure` in launcher/ once (it fetches LVGL 9.6.1)")
     lv = []
     for d, _, files in os.walk(src):
         rel = os.path.relpath(d, src).replace(os.sep, "/")

@@ -228,7 +228,7 @@ apps/education/<app>/     Education apps for students (ids edu.*): `python apps/
                           down = MIRROR_Y), L1/R1 = size 1/2x..2x in 1/16 steps; clear = papp_disp_fill; 3x zoom box; X exits.
                           cpu_blit = the same in software for older launchers. Dirty rectangles per buffer (edu_ui ui_begin_keep +
                           ui_pixels) for 30 fps on the 7"
-                          lvgl_demo = LVGL Demo: the app links its own LVGL 9.2.2 (launcher/managed_components/lvgl__lvgl,
+                          lvgl_demo = LVGL Demo: the app links its own LVGL 9.6.1 (launcher/managed_components/lvgl__lvgl,
                           lv_conf.h beside main.c; edubuild.lvgl() adds the sources); LVGL draws straight into a 1-buffer
                           800x480 surface (direct mode), touch = pointer, pad + USB keyboard = keypad (one group per tab).
                           Tabs Widgets (slider/arc/switch/LED/button/dropdown colour/dark theme) / Chart / Text (lv_keyboard)

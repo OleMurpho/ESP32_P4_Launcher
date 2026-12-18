@@ -14,8 +14,8 @@
 #define PAX_APP_SIDE 1
 #include "psram_app.h"
 #include "lvgl.h"
-#include "src/misc/cache/lv_image_cache.h"
-#include "src/misc/cache/lv_image_header_cache.h"
+#include "src/misc/cache/instance/lv_image_cache.h"         /* LVGL 9.6: moved under instance/ */
+#include "src/misc/cache/instance/lv_image_header_cache.h"
 
 /* Font Awesome Free Solid 5.15.4 subset used by the original ESPHome UI.
  * Keep the glyphs compact so they fit the launcher's small icon buttons. */
