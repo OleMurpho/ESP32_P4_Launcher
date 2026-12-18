@@ -161,7 +161,7 @@ Store, with diagrams. GitHub shows HTML as source, so download the file and open
   version doesn't start. Each board only ever installs its own launcher. It also updates the Wi-Fi chip
   (ESP32-C6) firmware to the version the launcher is built for, from the release or from `/sd/update/c6.bin`
 - Store: the first tile on the home screen. Apps by category (Emulators, Games, Tools, Productivity, Education,
-  Community, Installed), each with its icon, description and version; installs, updates and removes them over
+  Community, Installed) and a search by name, each with its icon, description and version; installs, updates and removes them over
   Wi-Fi (downloads checked with SHA-256), and the tile counts the updates waiting
 - Controllers: USB HID pads are read from their own report descriptor, Xbox 360-style (XInput) pads and receivers such as 8BitDo's work too, and any pad can be remapped in Settings
 - Wi-Fi and network time through the on-board ESP32-C6; the network is saved on the SD card (`config/wifi.txt`)
@@ -631,8 +631,9 @@ PAPP_FAST_BSS  static uint16_t line[320];
 ## Sharing your app
 
 You can share an app you built without sharing its source: send the `.papp` in a pull request. Once it is
-merged, it appears in the **Store** under **Community** (and under its category) with your name, and installs into the Community
-folder on the home screen (there from launcher 0.25.1 on, empty until you install one). Updates reach users the same way as the project's apps.
+merged, it appears in the **Store** under **Community** (and under its category) with your name, and installs into
+its category's folder on the home screen (Games, Emulators, Education or Tools; the Community folder without a
+category). An app already installed is updated where it is. Updates reach users the same way as the project's apps.
 
 ![The Store's Community category](docs/images/community.png)
 

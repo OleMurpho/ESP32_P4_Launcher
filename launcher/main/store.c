@@ -5,7 +5,8 @@
  * Front page: categories on the left, the apps of the chosen one on the right
  * (icon, name, one line, Get / Update / Installed). An app's page: description,
  * version, size, Install / Update / Reinstall, Open and Remove. Installed lists
- * the card's apps, also the ones the catalogue doesn't have (copied by hand).
+ * the card's apps, also the ones the catalogue doesn't have (copied by hand). Search (the pill at the top,
+ * or a letter typed on a USB keyboard): the list shows the apps of every category whose name has the text.
  *
  * An installed app is updated where it is; a new one goes to the catalogue's
  * folder on SD, or on USB when SD is not mounted. Installs run one at a time from a queue, in the background, and the
@@ -26,6 +27,7 @@
 #include "lx_net.h"
 #include "lx_usbdisk.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,6 +99,9 @@ static char s_status_text[128];
 /* Screens */
 static lv_obj_t *s_scr, *s_back, *s_all, *s_status, *s_rail[CAT_N], *s_list;
 static int s_tab = CAT_ALL;
+static lv_obj_t *s_find, *s_ftext, *s_fkb;   /* search: the pill, its field, the on-screen keyboard */
+static bool s_search;                   /* the list shows the search's matches, not a category */
+#define FIND_KB_H 210
 static char (*s_row_id)[32];            /* MAX_ITEMS: the app of each row in s_list */
 static lv_obj_t **s_row_state;          /* MAX_ITEMS: its Get / Update / Installed label */
 static int s_nrows;
@@ -591,9 +596,12 @@ static void on_row(lv_event_t *ev)
     detail_show();
 }
 
+static void search_end(void);
+
 static void on_tab(lv_event_t *ev)
 {
     s_tab = (int)(intptr_t)lv_event_get_user_data(ev);
+    if (s_search) search_end();         /* a category ends the search */
     ui_focus_set(s_rail[s_tab]);        /* a tap moves the focus too, or the old one keeps its frame */
     list_show();
 }
@@ -603,6 +611,7 @@ static void on_tab(lv_event_t *ev)
  * apps that want a FAST region and an internal stack could no longer start (#50). */
 static void leave(void)
 {
+    if (s_search) search_end();         /* the next visit starts on the categories */
     ui_focus_drop();                    /* the focus may be on a row */
     lv_obj_clean(s_list);
     s_nrows = 0;
@@ -648,6 +657,15 @@ static lv_obj_t *note(lv_obj_t *parent, const char *text)
     return l;
 }
 
+static bool name_has(const char *name, const char *q)
+{
+    size_t n = strlen(q);
+    if (!n) return true;
+    for (const char *p = name; *p; p++)
+        if (!strncasecmp(p, q, n)) return true;
+    return false;
+}
+
 /* Rebuilds the front page, keeping the focus on the same app or button */
 static void list_show(void)
 {
@@ -670,7 +688,7 @@ static void list_show(void)
 
     for (int c = 0; c < CAT_N; c++) {
         lv_obj_t *b = s_rail[c];
-        lv_obj_set_style_bg_opa(b, c == s_tab ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_obj_set_style_bg_opa(b, c == s_tab && !s_search ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         char buf[48];
         if (c == CAT_INSTALLED && s_updates)
             snprintf(buf, sizeof(buf), "%s  %s (%d)", k_cat_symbol[c], k_cat_name[c], s_updates);
@@ -686,7 +704,8 @@ static void list_show(void)
     for (int i = 0; i < s_nitems; i++) missing += s_items[i].cat >= 0 && !s_items[i].path[0] && !s_items[i].community;
     for (int k = 0; k < 2 * s_nitems; k++) {                /* apps with an update first */
         const item_t *it = &s_items[k % s_nitems];
-        if (has_update(it) != (k < s_nitems) || !in_tab(it, s_tab) || s_nrows >= MAX_ITEMS) continue;
+        if (has_update(it) != (k < s_nitems) || s_nrows >= MAX_ITEMS) continue;
+        if (s_search ? !name_has(it->name, lv_textarea_get_text(s_ftext)) : !in_tab(it, s_tab)) continue;
         lv_obj_t *b = lv_obj_create(s_list);
         lv_obj_remove_style_all(b);
         lv_obj_set_size(b, row_w, 74);
@@ -738,7 +757,12 @@ static void list_show(void)
         s_row_state[s_nrows] = st;
         s_nrows++;
     }
-    if (!s_cat_ok && s_tab != CAT_INSTALLED)
+    if (s_search && !s_nrows)
+        note(s_list, s_cat_ok ? "No app matches." : "No app matches. The app list is not loaded: only the apps "
+             "on the card are searched.");
+    else if (s_search)
+        ;
+    else if (!s_cat_ok && s_tab != CAT_INSTALLED)
         note(s_list, s_fetching ? "Reading the app list..." :
              lx_net_state() == LX_NET_CONNECTED ? "The app list could not be read. Open the Store again to retry." :
              "Connect to Wi-Fi (Settings, Wi-Fi) to see the apps online. Installed shows the apps on the card.");
@@ -771,6 +795,8 @@ static void list_show(void)
 
     ui_focus_clear();
     ui_focus_add(s_back);
+    if (!s_search) ui_focus_add(s_find);
+    if (s_search && keep != s_back && keep != s_all) keep = NULL;   /* the first match, for Enter */
     if (storage_mounted) ui_focus_add(s_all);
     for (int c = 0; c < CAT_N; c++) ui_focus_add(s_rail[c]);
     for (int k = 0; k < s_nrows; k++) ui_focus_add(lv_obj_get_child(s_list, k));
@@ -779,8 +805,92 @@ static void list_show(void)
         if (strcmp(s_row_id[k], keep_id) == 0) to = lv_obj_get_child(s_list, k);
     if (!to && keep_row >= 0 && s_nrows) to = lv_obj_get_child(s_list, keep_row < s_nrows ? keep_row : s_nrows - 1);
     if (!to && keep) to = keep;
+    if (s_search && !to) to = s_nrows ? lv_obj_get_child(s_list, 0) : s_find;   /* Enter opens the first match */
     if (!to) to = s_rail[s_tab];
     ui_focus_set(to);
+}
+
+/* ── Search ── */
+
+static bool search_kb_shown(void) { return s_fkb && !lv_obj_has_flag(s_fkb, LV_OBJ_FLAG_HIDDEN); }
+
+/* The on-screen keyboard over the lower part (none while a real keyboard is attached) */
+static void search_kb(bool show)
+{
+    show = show && !lx_input_keyboard_attached();
+    if (show) lv_obj_remove_flag(s_fkb, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s_fkb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_height(s_list, 396 + ui_dy() - (show ? FIND_KB_H - 12 : 0));
+}
+
+static void search_open(const char *text)
+{
+    s_search = true;
+    lv_obj_add_flag(s_status, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_find, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_ftext, LV_OBJ_FLAG_HIDDEN);
+    lv_textarea_set_text(s_ftext, text);
+    lv_obj_add_state(s_ftext, LV_STATE_FOCUSED);   /* the caret shows */
+    search_kb(true);
+    list_show();
+}
+
+/* The pill and the status line back; the list is not rebuilt here */
+static void search_end(void)
+{
+    s_search = false;
+    lv_obj_add_flag(s_ftext, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_status, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(s_find, LV_OBJ_FLAG_HIDDEN);
+    search_kb(false);
+}
+
+static void search_close(void)
+{
+    search_end();
+    lv_obj_t *f = ui_focus_get();
+    list_show();
+    if (!f || lv_obj_get_parent(f) == s_list) ui_focus_set(s_find);
+}
+
+static void on_find(lv_event_t *ev)       { if (!s_search) search_open(""); }
+static void on_ftext_click(lv_event_t *ev) { if (s_search && !search_kb_shown()) { search_kb(true); list_show(); } }
+static void on_ftext_changed(lv_event_t *ev) { if (s_search) list_show(); }
+
+static void on_fkb(lv_event_t *ev)
+{
+    if (lv_event_get_code(ev) == LV_EVENT_CANCEL) {
+        search_close();
+        return;
+    }
+    search_kb(false);                   /* OK: the matches get the whole list, the first focused */
+    list_show();
+}
+
+lv_obj_t *store_keyboard(void)
+{
+    return s_scr && lv_screen_active() == s_scr && s_search && search_kb_shown() && !s_confirm ? s_fkb : NULL;
+}
+
+bool store_key(int code, int text)
+{
+    if (!s_scr || lv_screen_active() != s_scr || s_confirm || lv_obj_get_child_count(lv_layer_top())) return false;
+    if (!s_search) {
+        if (!isalnum(text)) return false;
+        char first[2] = { (char)text, 0 };      /* a letter starts a search */
+        search_open(first);
+        return true;
+    }
+    if (code == 0x2A) {                         /* Backspace */
+        lv_textarea_delete_char(s_ftext);
+        return true;
+    }
+    if (code == 0x28 || code == 0x58 || code == 0x29) return false;     /* Enter opens, Esc goes back */
+    if (text >= 32 && text < 127) {
+        lv_textarea_add_char(s_ftext, (char)text);
+        return true;
+    }
+    return false;
 }
 
 static lv_obj_t *rail_button(lv_obj_t *parent, int y, int h, int c)
@@ -1134,11 +1244,41 @@ void store_build(void)
     s_back = ui_button(s_scr, 16, 14, 56, LV_SYMBOL_LEFT, on_back);
     lv_obj_t *t = ui_label(s_scr, &lv_font_montserrat_28, C_TEXT, "Store");
     lv_obj_set_pos(t, 92, 20);
+    s_find = ui_button(s_scr, 184, 14, 150, "Search", on_find);
+    lv_obj_set_style_pad_left(lv_obj_get_child(s_find, 0), 24, 0);   /* room for the magnifier */
+    lv_obj_t *lens = lv_obj_create(s_find);     /* magnifier, as the home screen's: a ring and a handle */
+    lv_obj_remove_style_all(lens);
+    lv_obj_remove_flag(lens, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(lens, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_align(lens, LV_ALIGN_LEFT_MID, 0, -3);
+    lv_obj_set_size(lens, 14, 14);
+    lv_obj_set_style_radius(lens, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(lens, 2, 0);
+    lv_obj_set_style_border_color(lens, C_TEXT, 0);
+    static const lv_point_precise_t handle[] = { { 0, 0 }, { 5, 5 } };
+    lv_obj_t *hl = lv_line_create(s_find);
+    lv_line_set_points(hl, handle, 2);
+    lv_obj_add_flag(hl, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_align(hl, LV_ALIGN_LEFT_MID, 12, 7);
+    lv_obj_set_style_line_width(hl, 3, 0);
+    lv_obj_set_style_line_rounded(hl, true, 0);
+    lv_obj_set_style_line_color(hl, C_TEXT, 0);
     s_status = ui_label(s_scr, &lv_font_montserrat_16, C_DIM, "");
     lv_label_set_long_mode(s_status, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(s_status, 290 + dx, 20);
-    lv_obj_set_pos(s_status, 196, 28);
-    s_all = ui_button(s_scr, 500 + dx, 14, 284, "", on_all);
+    lv_obj_set_size(s_status, 200 + dx, 20);
+    lv_obj_set_pos(s_status, 346, 28);
+    s_all = ui_button(s_scr, 554 + dx, 14, 230, "", on_all);
+    s_ftext = lv_textarea_create(s_scr);        /* search field, over the pill and the status line */
+    lv_obj_set_pos(s_ftext, 184, 10);
+    lv_obj_set_size(s_ftext, 362 + dx, 52);
+    lv_textarea_set_one_line(s_ftext, true);
+    lv_textarea_set_max_length(s_ftext, 31);
+    lv_textarea_set_placeholder_text(s_ftext, "Search the Store");
+    lv_obj_set_style_text_font(s_ftext, &lv_font_montserrat_24, 0);
+    lv_textarea_set_cursor_click_pos(s_ftext, true);
+    lv_obj_add_event_cb(s_ftext, on_ftext_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_ftext, on_ftext_click, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_flag(s_ftext, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t *rail = ui_panel(s_scr, 16, 72, 176, 396 + dy, 14);
     lv_obj_set_style_pad_all(rail, 6, 0);
@@ -1157,6 +1297,17 @@ void store_build(void)
     lv_obj_set_style_pad_row(s_list, 4, 0);
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(s_list, LV_DIR_VER);
+
+    s_fkb = lv_keyboard_create(s_scr);
+    lv_obj_set_size(s_fkb, 800 + dx, FIND_KB_H);
+    lv_obj_align(s_fkb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_text_font(s_fkb, &lv_font_montserrat_24, LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(s_fkb, C_ACCENT, LV_PART_ITEMS | LV_STATE_FOCUSED);   /* the pad's key */
+    lv_obj_set_style_text_color(s_fkb, C_BG_TOP, LV_PART_ITEMS | LV_STATE_FOCUSED);
+    lv_keyboard_set_textarea(s_fkb, s_ftext);
+    lv_obj_add_event_cb(s_fkb, on_fkb, LV_EVENT_READY, NULL);
+    lv_obj_add_event_cb(s_fkb, on_fkb, LV_EVENT_CANCEL, NULL);
+    lv_obj_add_flag(s_fkb, LV_OBJ_FLAG_HIDDEN);
 
     s_dscr = ui_screen();
     s_dback = ui_button(s_dscr, 16, 14, 56, LV_SYMBOL_LEFT, on_detail_back);
@@ -1196,6 +1347,15 @@ bool store_back(void)
     }
     if (lv_screen_active() == s_dscr) {
         list_show();
+        return true;
+    }
+    if (lv_screen_active() == s_scr && s_search) {
+        if (search_kb_shown()) {        /* first B: the keyboard goes, the matches stay */
+            search_kb(false);
+            list_show();
+        } else {
+            search_close();
+        }
         return true;
     }
     if (lv_screen_active() == s_scr) {

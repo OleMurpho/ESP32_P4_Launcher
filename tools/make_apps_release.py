@@ -42,9 +42,10 @@ replaces /sd/roms/neogeo/gamenames.txt with it, on cards that have that folder.
 codecs: the CODC modules (build/codecs/<name>/<name>.papp, built by apps/codecs/<name>/build.py), uploaded
 as codec_<name>.papp. An app with "needs": ["h264"] (apps/store.json, or a community app.json) gets them
 installed with it in /sd/launcher/codecs (launcher 0.37.1+); reading the catalogue updates copies already there.
-community: the apps under community/ (shared without source, checked by tools/community.py),
-in the "Community" folder. Their files are uploaded as c_<dir>.papp and c_<dir>.png, or the
-app's own url is used. Launchers before 0.25 ignore this list.
+community: the apps under community/ (shared without source, checked by tools/community.py).
+Their files are uploaded as c_<dir>.papp and c_<dir>.png, or the
+app's own url is used. Launchers before 0.25 ignore this list. A community app goes into its category's
+folder (Games, Emulators, Education, Tools: CATEGORY_FOLDER), else into "Community".
 data: free game data packs (DATA below, from SDcard/), uploaded as data_<name>.zip: the launcher (0.50+) unpacks
 one into <volume>/<folder> (files already there are kept) and counts it installed when <folder>/<check> exists.
 The zips are made the same way every time (sorted, fixed dates), so an unchanged pack keeps its checksum.
@@ -80,6 +81,9 @@ FOLDER_ICONS = {"Emulators": "folder_emulators.png", "Games": "folder_games.png"
                 "Community": "folder_community.png", "Education": "folder_education.png",
                 "Tools": "folder_tools.png"}
 COMMUNITY_FOLDER = "Community"
+# A community app installs into the folder of its category, like the project's apps of that kind;
+# no category (or a directory name taken there) = the Community folder
+CATEGORY_FOLDER = {"games": "Games", "emulators": "Emulators", "education": "Education", "tools": "Tools"}
 PAPP_MAGIC = 0x32504150          # "PAP2"
 MANIFEST_MAGIC = 0x464E414D      # "MANF"
 MF_HIDDEN = 1 << 1
@@ -124,8 +128,9 @@ def check_git_sync():
     return problems
 
 
-def check_live(catalogue):
-    """Nothing in the published catalogue may disappear or go back to an older version."""
+def check_live(catalogue, withdrawn=()):
+    """Nothing in the published catalogue may disappear (except the withdrawn ids: "store": false in
+    apps/store.json) or go back to an older version."""
     try:
         with urllib.request.urlopen(BASE + "apps.json", timeout=30) as r:
             live = json.load(r)
@@ -138,7 +143,9 @@ def check_live(catalogue):
         as_list = lambda c: [dict(id=k, **v) for k, v in c.items()] if key == "codecs" else c
         mine = {a["id"]: a["version"] for a in as_list(catalogue.get(key, {} if key == "codecs" else []))}
         for a in as_list(live.get(key, {} if key == "codecs" else [])):
-            if a["id"] not in mine:
+            if a["id"] not in mine and a["id"] in withdrawn:
+                print(f"note: {a['id']} leaves the Store (\"store\": false in apps/store.json)")
+            elif a["id"] not in mine:
                 problems.append(f"{a['id']} {a['version']} is published but would be removed")
             elif ver(mine[a["id"]]) < ver(a["version"]):
                 problems.append(f"{a['id']} would go back from {a['version']} to {mine[a['id']]} "
@@ -239,6 +246,8 @@ def main():
         folders = {k: v for k, v in live.get("folders", {}).items() if k != COMMUNITY_FOLDER}
         codecs = live.get("codecs", {})
         for entry in live.get("apps", []):
+            if store.get(entry["id"], {}).get("store") is False:
+                continue                            # taken out of the Store
             info = store_info(entry["id"])
             entry["category"], entry["description"] = info["category"], info["description"]
             entry.pop("needs", None)
@@ -269,7 +278,7 @@ def main():
         if not m:
             print(f"skip {name}: no manifest")
             continue
-        if m["flags"] & MF_HIDDEN:
+        if m["flags"] & MF_HIDDEN or store.get(m["id"], {}).get("store") is False:
             continue
         folder = next((f for p, f in FOLDERS.items() if m["id"].startswith(p)), "")
         entry = dict(id=m["id"], name=m["name"], version=m["version"], folder=folder, dir=name,
@@ -326,6 +335,9 @@ def main():
             entry["source"] = meta["source"]
         if meta.get("category"):
             entry["category"] = meta["category"]
+        folder_of = CATEGORY_FOLDER.get(meta.get("category", ""))
+        if folder_of and not any(a["folder"] == folder_of and a["dir"] == app["dir"] for a in apps):
+            entry["folder"] = folder_of
         if needs_of(app["id"], meta):
             entry["needs"] = needs_of(app["id"], meta)
         if app.get("path"):
@@ -340,8 +352,8 @@ def main():
         files.append(asset)
         entry["icon"] = base + asset
         community.append(entry)
-        add_folder_icon(COMMUNITY_FOLDER)
-        print(f"{app['name']:16s} {app['version']:8s} community, by {entry['author']}")
+        add_folder_icon(entry["folder"])
+        print(f"{app['name']:16s} {app['version']:8s} community, by {entry['author']}, folder {entry['folder']}")
 
     data = []
     if args.keep_apps and not args.data:
@@ -406,7 +418,7 @@ def main():
     if not args.publish:
         print(f"\npublish with: python tools/make_apps_release.py --publish")
         return
-    problems = check_git_sync() + check_live(catalogue)
+    problems = check_git_sync() + check_live(catalogue, {k for k, v in store.items() if isinstance(v, dict) and v.get("store") is False})
     if size > OLD_LAUNCHER_MAX:
         problems.append(f"apps.json is {size:,} bytes: launchers 0.23 - 0.41.0 read at most {OLD_LAUNCHER_MAX:,}")
     if problems:

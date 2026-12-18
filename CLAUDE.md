@@ -202,7 +202,7 @@ apps/                     Test/demo apps (hello, libc_test, gfx_demo: DISP test,
                           irq_test: IRQ test (--libc), args all|leave|hang [pin]: toggles a free pin (no wiring, it sees its own
                           edges); codec_test: blit_yuv vs a CPU model + JPEG round trips and timings + the decoders on /sd/codec_test
                           media (make_media.py, transcode.ps1 = Windows Media Foundation encodes MP3/M4A/MP4, mp4_to_packets.py)
-                          (--libc), arg secs, in the Store under Tools — the other test apps are
+                          (--libc), arg secs, not in the Store (apps/store.json "store": false, as Controller test) — the other test apps are
                           PAPP_MF_HIDDEN: shown on the home screen only with Settings → Show developer apps;
                           player = Media Player (tool.player, CODC v2 0.40+, not in the Store yet): MP4/MOV/M4V
                           (H.264) + M4A/MP3/AAC; reader / audio / video threads (video draws at once, main presents when due), clock pulled to the audio, video-sized
@@ -300,7 +300,7 @@ tools/make_apps_release.py  Catalogue for the Store from build/apps + community/
                           CI (.github/workflows/store.yml): a push to main changing community/, apps/store.json or
                           gamepads.txt runs --keep-apps --publish (project apps kept as published; their new versions still need a PC)
 community/<dir>/          Community apps (PR with .papp + icon.png + app.json, no source): tools/community.py checks them
-                          (.github/workflows/community.yml on PRs); catalogue "community" list, Community folder, not in Install all
+                          (.github/workflows/community.yml on PRs); catalogue "community" list, installed into its category's folder (CATEGORY_FOLDER; none = Community), not in Install all
 SDcard/                   Starter card for new users (README.md): shareable game data, config/gamepads.txt, ROM folders.
                           Its .gitignore is an allow-list: ROMs, BIOS, saves and commercial data put there stay local
 mechanical/               3D prints: 70° screw-on desk legs for the 7" board (M2.5 standoffs): .f3d, STEP, STL +

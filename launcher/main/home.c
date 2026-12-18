@@ -285,9 +285,9 @@ static void scan_dir(const char *base, const char *parent)
     closedir(d);
 }
 
-/* The Community folder is always on the home screen, so users know where shared apps
- * go (the Store installs them there). Made once per boot when the card has none. Its
- * icon and the Store's are built into the launcher and written to the card for LVGL. */
+/* The Store's icon, and the Community folder's when a card has that folder (community apps
+ * used to be installed there; now they go to their category's folder, so it is no longer
+ * made), are built into the launcher and written to the card for LVGL. */
 extern const uint8_t folder_community_png_start[] asm("_binary_folder_community_png_start");
 extern const uint8_t folder_community_png_end[] asm("_binary_folder_community_png_end");
 extern const uint8_t store_png_start[] asm("_binary_store_png_start");
@@ -315,7 +315,7 @@ static void community_folder(void)
     mkdir("/sd/launcher", 0775);
     embedded_file(STORE_ICON, store_png_start, store_png_end, false);
     const char *dir = APPS_DIR "/" LX_APPSTORE_COMMUNITY;
-    if (stat(dir, &st) != 0 && mkdir(dir, 0775) != 0) return;
+    if (stat(dir, &st) != 0) return;
     embedded_file(APPS_DIR "/" LX_APPSTORE_COMMUNITY "/icon.png", folder_community_png_start,
                   folder_community_png_end, true);
 }
@@ -3497,6 +3497,7 @@ static lv_obj_t *screen_keyboard(void)
     lv_obj_t *kb = NULL;
     if (lv_screen_active() == s_pw_scr) kb = s_pw_kb;
     else if (s_find_scr && lv_screen_active() == s_find_scr) kb = s_find_kb;
+    else if ((kb = store_keyboard())) return kb;
     if (!kb || lv_obj_has_flag(kb, LV_OBJ_FLAG_HIDDEN)) return NULL;   /* a real keyboard types instead */
     return kb;
 }
@@ -3590,6 +3591,7 @@ static void poll_keys(void)
                 else if (ev.text >= 32 && ev.text < 127) lv_textarea_add_char(s_find_text, ev.text);   /* at the caret */
                 continue;
             }
+            if (store_key(ev.code, ev.text)) continue;     /* the Store's search */
             if (lv_screen_active() == s_home && !s_menu && !s_crash_box && isalnum(ev.text) &&
                 lv_obj_get_child_count(lv_layer_top()) == 0) {
                 char first[2] = { (char)ev.text, 0 };      /* a letter on the home screen starts a search */

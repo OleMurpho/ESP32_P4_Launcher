@@ -5,6 +5,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "lvgl.h"
 
 void store_build(void);                 /* once, after the home screen */
 void store_open(const char *id);        /* the front page, or (id) that app's page */
@@ -12,12 +13,14 @@ void store_tick(void);                  /* from the home task loop */
 bool store_back(void);                  /* B / Esc: true when a Store screen took it */
 bool store_focus(void);                 /* on a Store screen: its focus list is set again */
 bool store_installing(void);            /* an app is being written to the card */
-bool store_take_changed(void);
+bool store_take_changed(void);          /* apps were installed or removed since the last call */
+bool store_key(int code, int text);     /* a USB keyboard key on the Store's front page: true = taken (search) */
+lv_obj_t *store_keyboard(void);         /* the search's on-screen keyboard while it is up, else NULL */
 /* Removing an installed app from the home screen: its directory (under /sd/apps or a USB apps
  * root, one folder deep at most), and the removal itself: 1 = done, 0 = files left, -1 = an
  * install is running or the app has no directory of its own */
 bool store_app_dir(const char *papp, char *dir, int len);
-int store_remove_app(const char *papp);          /* apps were installed or removed since the last call */
+int store_remove_app(const char *papp);
 int store_updates(void);                /* installed apps with a newer version online */
 
 /* The install queue, shared with the first-start setup. Ids are the catalogue's, apps
