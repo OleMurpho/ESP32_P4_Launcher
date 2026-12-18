@@ -20,6 +20,8 @@ void lx_devlink_early_init(void);
 esp_err_t lx_devlink_start(void);
 /* Stops (true) and restarts (false) DevLink while an app has USB-C as a device of its own (lx_usbd). */
 void lx_devlink_pause(bool pause);
+/* Freeze commands for a pending storage-mode reboot, unless a transfer/app is active. */
+bool lx_devlink_prepare_storage_restart(void);
 /* DevLink over the network (TCP, CONFIG_LX_DEVLINK_TCP): switched on and off in Settings -> Wi-Fi,
  * off by default, kept in /sd/config/devlink.txt. While it is on, Wi-Fi stays up while apps run so a
  * host can go on monitoring or stopping them. */

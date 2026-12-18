@@ -15,6 +15,7 @@
 #include "lx_usbdisk.h"
 #include "lx_net.h"
 #include "home.h"
+#include "usb_storage.h"
 #include "crash_report.h"
 
 #include <math.h>
@@ -181,6 +182,8 @@ void app_main(void)
     ESP_ERROR_CHECK(bsp_init());
     ESP_LOGI(TAG, "board: %s", bsp_info()->name);
     board_brownout();
+    /* Consume the one-shot request before starting any SD clients. */
+    if (usb_storage_requested()) usb_storage_run();
     crumb("hosted");
     lx_net_hosted_start();      /* the C6, with the board's wiring (bsp_init powered it); runs in the background */
 
