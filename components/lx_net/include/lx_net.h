@@ -38,6 +38,11 @@ lx_net_state_t lx_net_state(void);
 const char *lx_net_ssid(void);              /* connected or saved network, "" if none */
 const char *lx_net_ip(void);
 
+/* Scan-free policy, persisted in NVS and applied only on the next boot. */
+bool lx_net_espnow_only(void);
+bool lx_net_espnow_next_boot(void);
+esp_err_t lx_net_set_espnow_only(bool enabled);
+
 void lx_net_scan(void);                     /* result: lx_net_scan_results */
 int  lx_net_scan_results(lx_net_ap_t *out, int max);    /* -1 while scanning */
 void lx_net_connect(const char *ssid, const char *password);    /* saved once connected */

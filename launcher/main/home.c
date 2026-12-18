@@ -1162,6 +1162,7 @@ static void on_bat_switch(lv_event_t *ev)
 /* ── Wi-Fi screens ───────────────────────────────────────────── */
 
 static lv_obj_t *s_wifi_btn, *s_wifi_scr, *s_wifi_status, *s_wifi_list, *s_wifi_tz, *s_wifi_chip;
+static lv_obj_t *s_wifi_mode, *s_wifi_mode_note;
 static lv_obj_t *s_wifi_scan, *s_wifi_forget, *s_wifi_back, *s_pw_scr, *s_pw_title, *s_pw_text;
 static lv_obj_t *s_pw_kb, *s_find_kb;   /* the on-screen keyboards (onscreen_keyboards) */
 static lv_obj_t *s_web_btn, *s_web_info, *s_dl_btn, *s_dl_info;
@@ -1184,26 +1185,51 @@ static void wifi_focus(void)
     /* Keep the focus on a button across a scan; list rows are rebuilt by it */
     lv_obj_t *keep = s_focused;
     bool fixed = keep == s_wifi_back || keep == s_wifi_scan || keep == s_wifi_forget || keep == s_web_btn ||
-                 keep == s_wifi_tz || (keep && keep == s_dl_btn);
+                 keep == s_wifi_tz || keep == s_wifi_mode || (keep && keep == s_dl_btn);
+    if (lx_net_espnow_only() && (keep == s_wifi_scan || keep == s_wifi_forget)) fixed = false;
     if (fixed) lv_obj_remove_state(keep, LV_STATE_FOCUSED);
     focus_clear_list();
     focus_add(s_wifi_back);
-    focus_add(s_wifi_scan);
-    focus_add(s_wifi_forget);
+    focus_add(s_wifi_mode);
+    if (!lx_net_espnow_only()) { focus_add(s_wifi_scan); focus_add(s_wifi_forget); }
     if (s_dl_btn) focus_add(s_dl_btn);
     focus_add(s_web_btn);
     focus_add(s_wifi_tz);
-    for (uint32_t i = 0; i < lv_obj_get_child_count(s_wifi_list); i++)
-        focus_add(lv_obj_get_child(s_wifi_list, i));
+    if (!lx_net_espnow_only()) {
+        for (uint32_t i = 0; i < lv_obj_get_child_count(s_wifi_list); i++)
+            focus_add(lv_obj_get_child(s_wifi_list, i));
+    }
     s_focused = NULL;
-    focus_set(fixed && lv_screen_active() == s_wifi_scr ? keep : s_wifi_scan);
+    focus_set(fixed && lv_screen_active() == s_wifi_scr ? keep : lx_net_espnow_only() ? s_wifi_mode : s_wifi_scan);
 }
 
 static void on_wifi_scan(lv_event_t *ev)
 {
+    if (lx_net_espnow_only()) return;
     s_wifi_scanning = true;
     lv_obj_clean(s_wifi_list);
     lx_net_scan();
+}
+
+static void wifi_mode_refresh(void)
+{
+    bool active = lx_net_espnow_only(), next = lx_net_espnow_next_boot();
+    lv_label_set_text(lv_obj_get_child(s_wifi_mode, 0), next ? "ESP-NOW only: on" : "ESP-NOW only: off");
+    lv_label_set_text(s_wifi_mode_note, active != next ? "Restart to apply." :
+                     active ? "Wi-Fi scans and joins disabled." : "Normal Wi-Fi operation.");
+    if (active) {
+        lv_obj_add_state(s_wifi_scan, LV_STATE_DISABLED);
+        lv_obj_add_state(s_wifi_forget, LV_STATE_DISABLED);
+    }
+}
+
+static void on_wifi_mode(lv_event_t *ev)
+{
+    if (lx_net_set_espnow_only(!lx_net_espnow_next_boot()) != ESP_OK) {
+        lv_label_set_text(s_wifi_mode_note, "Could not save setting.");
+        return;
+    }
+    wifi_mode_refresh();
 }
 
 static void web_refresh(void);
@@ -1211,9 +1237,14 @@ static void web_refresh(void);
 static void on_wifi_open(lv_event_t *ev)
 {
     lv_screen_load(s_wifi_scr);
-    wifi_focus();
+    wifi_mode_refresh();
     web_refresh();
-    on_wifi_scan(NULL);
+    if (!lx_net_espnow_only()) { wifi_focus(); on_wifi_scan(NULL); }
+    else {
+        lv_obj_clean(s_wifi_list);
+        lv_list_add_text(s_wifi_list, "ESP-NOW only: app controls the radio channel.");
+        wifi_focus();
+    }
 }
 
 static void on_wifi_back(lv_event_t *ev) { show_settings(); }
@@ -1367,9 +1398,13 @@ static void build_wifi_screens(void)
     lv_obj_set_style_outline_width(s_wifi_tz, 3, LV_STATE_FOCUSED);
     lv_obj_set_style_outline_color(s_wifi_tz, C_ACCENT, LV_STATE_FOCUSED);
     lv_obj_add_event_cb(s_wifi_tz, on_wifi_tz, LV_EVENT_VALUE_CHANGED, NULL);
+    s_wifi_mode = wifi_button(s_wifi_scr, 24, 154, 264, "ESP-NOW only: off", on_wifi_mode);
+    s_wifi_mode_note = label(s_wifi_scr, &lv_font_montserrat_16, C_DIM, "");
+    lv_obj_set_pos(s_wifi_mode_note, 304, 168);
+    wifi_mode_refresh();
     s_wifi_list = lv_list_create(s_wifi_scr);
-    lv_obj_set_pos(s_wifi_list, 24, 160);
-    lv_obj_set_size(s_wifi_list, 752 + s_dx, 282 + s_dy);
+    lv_obj_set_pos(s_wifi_list, 24, 208);
+    lv_obj_set_size(s_wifi_list, 752 + s_dx, 234 + s_dy);
     s_wifi_chip = label(s_wifi_scr, &lv_font_montserrat_16, C_DIM, "");
     lv_obj_set_pos(s_wifi_chip, 24, 450 + s_dy);
     lv_obj_set_style_bg_color(s_wifi_list, C_PANEL, 0);

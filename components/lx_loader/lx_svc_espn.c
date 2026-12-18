@@ -358,8 +358,16 @@ static int espn_start(uint8_t channel)
         }
         /* scanning / joining / joined: the station's channel stays (a channel change would break the join) */
         lx_net_state_t ns = lx_net_state();
-        uint8_t ch = ns == LX_NET_SCANNING || ns == LX_NET_CONNECTING || ns == LX_NET_CONNECTED ? 0 : channel;
+        bool only = lx_net_espnow_only();
+        uint8_t ch = !only && (ns == LX_NET_SCANNING || ns == LX_NET_CONNECTING || ns == LX_NET_CONNECTED) ? 0 : channel;
         r = run_job(job_start, &ch);
+        /* Older C6 firmware can return success even when set_channel failed.
+         * In the scan-free mode, don't report success on the wrong channel. */
+        if (r == PAPP_E_OK && only && ch && s_channel != ch) {
+            ESP_LOGW(TAG, "requested ESP-NOW channel %u, actual %u", ch, s_channel);
+            if (fresh) run_job(job_stop, NULL);
+            r = PAPP_E_IO;
+        }
         if (r == PAPP_E_OK && fresh) {          /* broadcast at the default rate (ESP-NOW's own is 1 Mbps) */
             uint8_t a[7];
             memcpy(a, BCAST, 6);
