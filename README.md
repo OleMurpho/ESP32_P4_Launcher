@@ -14,7 +14,8 @@ today the Guition ESP32-P4 4.3" (800×480), the Guition JC1060P470C 7" (1024×60
 M5Stack Tab5 (1280×720).
 
 **Try it without installing anything:** flash your board from the browser with Espressif's ESP Tool page,
-copy the `SDcard` folder to a card and get the apps from the Store, see [Getting started](#getting-started).
+put in an empty SD card, and the setup takes you through Wi-Fi and the apps you want, see
+[Getting started](#getting-started).
 
 ![Home screen: the Emulators folder on the 7-inch board](docs/images/home.png)
 
@@ -218,8 +219,8 @@ is its last release image. Its source stays as an example port: [docs/PORT_WAVES
 
 ## Getting started
 
-To use the launcher you only need to flash it once, from a web browser, and prepare an SD card. Building from
-source is optional.
+To use the launcher you only need to flash it once, from a web browser, and put in an SD card. The first start
+sets up the card and downloads the apps you pick. Building from source is optional.
 
 ### 1. Flash the launcher from your browser
 
@@ -250,8 +251,26 @@ have) and a USB cable for the board's USB-Serial-JTAG port.
 5. Click **Program** and wait for the log to finish.
 6. Press RESET on the board, or unplug and reconnect it. The home screen appears.
 
-Then [prepare an SD card](#preparing-the-sd-card): copy the `SDcard` folder of this repository to an empty
-FAT32 or exFAT card (exFAT: launcher 0.29.4 and later), connect to Wi-Fi in Settings and install apps from the Store (step 4 below).
+Then put in an SD card (FAT32 or exFAT; exFAT: launcher 0.29.4 and later) or a USB drive and restart: the
+[setup](#first-start-setup) opens by itself. Older launchers have no setup: copy the `SDcard` folder of this
+repository to the card instead, see [Preparing the SD card](#preparing-the-sd-card).
+
+#### First start: setup
+
+Launcher 0.50 and later start a setup when the card (or USB drive) has no apps on it yet:
+
+1. **Storage:** with an SD card and a USB drive both in, pick where the apps go. The folders are made there
+   (`apps`, `config`, `roms/<system>` for each emulator...).
+2. **Time zone**, then **Network:** pick your Wi-Fi and type its password (a cable on boards with Ethernet needs
+   nothing). No network? Skip it, and run the setup again later.
+3. **Clock:** set from the internet, or by hand.
+4. **Launcher update:** offered when a newer launcher is out; the board restarts and the setup goes on.
+5. **Apps:** tick the groups you want (tools, emulators, games, free game data, education, community apps) and
+   **Install**. The list shows what each group holds and its size.
+
+Touch, a gamepad (D-pad, A, B) or a USB keyboard work on every screen. **Skip setup** on the first screen leaves
+everything as it is. Settings → **Run setup** goes through it again any time; it only adds folders and apps that
+are missing.
 
 The same in a terminal, if you have esptool:
 
@@ -322,8 +341,8 @@ Output goes to `build/apps/<name>/<name>.papp`, next to the `.elf` and `.map`.
 
 ### 4. Install an app
 
-Without building anything: connect to Wi-Fi in Settings, open the **Store** (the first tile on the home
-screen) and choose **Install all**. Every published app downloads into its folder (Emulators, Games). Or pick
+Without building anything: the [setup](#first-start-setup) installs the groups you pick. Later, open the
+**Store** (the first tile on the home screen) and choose **Install all**. Every published app downloads into its folder (Emulators, Games). Or pick
 apps one at a time: open one and choose **Install**. Then add ROMs and game data, see
 [Preparing the SD card](#preparing-the-sd-card).
 
@@ -379,8 +398,9 @@ A folder can have its own icon: put an `icon.png` (best 88x88) in its directory,
 
 ## Preparing the SD card
 
-The [`SDcard`](SDcard) folder is a ready start: copy its contents to the root of an empty FAT32 or exFAT card, then on
-Wi-Fi open the **Store** and choose **Install all**. It already holds the freely shareable game data: Tyrian 2.1
+With launcher 0.50 and later the [setup](#first-start-setup) makes the folders and downloads the free game data,
+so this is optional. The [`SDcard`](SDcard) folder is the same start by hand: copy its contents to the root of an
+empty FAT32 or exFAT card, then on Wi-Fi open the **Store** and choose **Install all**. It already holds the freely shareable game data: Tyrian 2.1
 (freeware), the Doom and Quake shareware episodes and gngeo's data file. It also has the controller database and
 an empty folder for each system's ROMs. Its [README](SDcard/README.md) explains each folder.
 

@@ -4,11 +4,13 @@ A board flashed fresh, with an empty SD card (or USB drive), takes the user thro
 network, clock, launcher update, then the apps, emulators, games and free game data they pick. Today the user has to
 copy `SDcard/` from GitHub onto the card by hand and find **Install all** in the Store.
 
-Status (2026-12-17): steps 1-3 built (launcher/main/setup.c) and tested on the 7" v3 with its own card, setup opened
+Status (2026-12-18): steps 1-4 built (launcher/main/setup.c) and tested on the 7" v3 with its own card, setup opened
 over DevLink: every screen; the launcher update from a local test server (restart, then on at Choose from
-config/setup_resume.txt); Choose and Install from a local test catalogue (a failed item, Try again). Not yet tested: a real
+config/setup_resume.txt); Choose and Install from a local test catalogue (a failed item, Try again); step 4: every
+screen walked with an injected gamepad (D-pad, A, B) and the time zone with injected keys. Not yet tested: a real
 first start on an empty card, the "insert a card" wait, joining a network from setup, Cancel during installs, the
-portrait boards. Next: step 4.
+4.3" / Tab5 / 3.5" screens. The live catalogue has no data packs yet (Choose shows no "Free game data" row): they go
+to the Store with 0.50.
 
 ## The flow
 
@@ -114,8 +116,12 @@ ROMs, BIOS files and commercial data are never offered.
    Settings entry, DevLink `setup run`.
 3. **Update and install steps:** 7-9 on the shared queue; resume after the launcher-update restart (step number
    kept in RTC memory, as the boot breadcrumbs are).
-4. **Polish:** gamepad / keyboard focus on every screen, 4.3" portrait and Tab5 portrait layouts (480 and 720 wide:
-   the lists go one column), texts, README "Getting started" rewritten (copying `SDcard/` becomes optional).
+4. **Polish:** gamepad / keyboard focus on every screen, texts, README "Getting started" rewritten (copying `SDcard/`
+   becomes optional). No portrait layouts needed: the launcher's screens are landscape on every board (lx_comp
+   rotates), at least 768x512 (3.5": 768x512, 4.3": 800x480, Tab5: 1280x720), and setup follows ui_dx / ui_dy.
+   Done: A on the time zone goes on; "Other network" opens the list with the first row focused, the focused row is
+   blue (the ring alone was faint on the white rows), B there goes back to the "Connected" summary; no "Skip: no
+   network" while connected; a stale focus ring on Back (focus cleared before it was dropped) fixed.
 
 Release: steps 1-4 in one launcher version (0.50); the data packs go to the Store first (an older launcher ignores
 the `data` key: check the `format` handling in lx_appstore before publishing).

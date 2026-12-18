@@ -362,6 +362,11 @@ static void go_back(void)
     int to = s_step - 1;
     if (s_step == ST_WELCOME) return;
     if (s_step == ST_INSTALL && store_queue_busy()) return;     /* Cancel first */
+    if (s_step == ST_NET && s_net_list && lx_net_state() == LX_NET_CONNECTED) {   /* the list: the summary */
+        s_net_list = false;
+        show(ST_NET);
+        return;
+    }
     if (s_step == ST_DONE) to = online() ? ST_CHOOSE : ST_CLOCK;
     if (to == ST_UPDATE && s_upd_auto) to = ST_CLOCK;
     if (to == ST_STORAGE && s_vol_auto) to = ST_WELCOME;
@@ -387,7 +392,7 @@ static void build_welcome(void)
     text(110, &lv_font_montserrat_28, C_ACCENT, "Let's set up your board");
     text(170, &lv_font_montserrat_20, C_TEXT,
          "A few quick questions: where your apps are kept, your time zone, the network and the clock. "
-         "It takes about a minute, and you can run it again from Settings.");
+         "Then pick the apps, emulators and games to download. You can run it again from Settings.");
     button_left("Skip setup", 180, on_skip);
     lv_obj_t *go = button_right("Start " LV_SYMBOL_RIGHT, 180, on_next);
     ui_focus_set(go);
@@ -463,7 +468,7 @@ static void build_tz(void)
     lv_obj_set_style_outline_width(s_tz, 3, LV_STATE_FOCUSED);
     lv_obj_set_style_outline_color(s_tz, C_ACCENT, LV_STATE_FOCUSED);
     lv_obj_add_event_cb(s_tz, on_tz, LV_EVENT_VALUE_CHANGED, NULL);
-    text(214, &lv_font_montserrat_16, C_DIM, "Gamepad or keys: left / right change it, A goes on.");
+    text(214, &lv_font_montserrat_16, C_DIM, "Gamepad or keys: left / right change it, A goes on. Touch: tap the box.");
     ui_focus_add(s_tz);
     button_left(LV_SYMBOL_LEFT " Back", 140, on_back);
     s_next = button_right("Next " LV_SYMBOL_RIGHT, 160, on_next);
@@ -573,8 +578,8 @@ static void build_net(void)
     lv_obj_set_style_bg_color(s_net_rows, C_PANEL, 0);
     lv_obj_set_style_border_color(s_net_rows, C_BORDER, 0);
     button_left(LV_SYMBOL_REFRESH " Scan", 140, on_scan);
-    lv_obj_t *skip = button_right("Skip: no network", 230, on_next);
-    if (lx_net_state() == LX_NET_CONNECTED) button_right("Next " LV_SYMBOL_RIGHT, 160, on_next);
+    lv_obj_t *skip = lx_net_state() == LX_NET_CONNECTED ? button_right("Next " LV_SYMBOL_RIGHT, 160, on_next) :
+                     button_right("Skip: no network", 230, on_next);
     net_status();
     ui_focus_set(lx_net_state() == LX_NET_NO_RADIO ? skip : back);
     if (!s_scanning) on_scan(NULL);
@@ -587,6 +592,7 @@ static void net_rows(void)
     s_scanning = false;
     lv_obj_clean(s_net_rows);
     lv_obj_t *keep = ui_focus_get();
+    ui_focus_drop();                    /* before clear: clear forgets the item, its ring would stay */
     ui_focus_clear();
     for (uint32_t i = 0; i < lv_obj_get_child_count(s_scr); i++) {    /* the bottom buttons */
         lv_obj_t *c = lv_obj_get_child(s_scr, i);
@@ -598,15 +604,17 @@ static void net_rows(void)
         snprintf(buf, sizeof(buf), "%s  (%d dBm%s)", s_aps[i].ssid, s_aps[i].rssi,
                  s_aps[i].secure ? ", password" : ", open");
         lv_obj_t *b = lv_list_add_button(s_net_rows, LV_SYMBOL_WIFI, buf);
-        lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUSED);
+        lv_obj_set_style_outline_width(b, 3, LV_STATE_FOCUSED);
         lv_obj_set_style_outline_color(b, C_ACCENT, LV_STATE_FOCUSED);
+        lv_obj_set_style_outline_pad(b, -3, LV_STATE_FOCUSED);
+        lv_obj_set_style_bg_color(b, C_BLUE, LV_STATE_FOCUSED);       /* white rows: the ring alone was faint */
+        lv_obj_set_style_text_color(b, C_TEXT, LV_STATE_FOCUSED);
         lv_obj_add_event_cb(b, on_net_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         ui_focus_add(b);
         if (!first) first = b;
     }
     if (!n) lv_list_add_text(s_net_rows, "No networks found. Scan again, or skip.");
-    ui_focus_drop();
-    ui_focus_set(first && lx_net_state() != LX_NET_CONNECTED ? first : keep);
+    ui_focus_set(first && (lx_net_state() != LX_NET_CONNECTED || s_net_list) ? first : keep);
 }
 
 static void clock_show(void)
@@ -973,9 +981,8 @@ static void install_watch(void)
         if (q == STORE_Q_DOING) lv_obj_scroll_to_view(s_inst_label[i], LV_ANIM_ON);
     }
     char sum[96];
-    snprintf(sum, sizeof(sum), "%d of %d installed%s%s", done, s_ninst, failed ? ", failed: " : "",
-             failed ? "" : "");
-    if (failed) snprintf(sum + strlen(sum), sizeof(sum) - strlen(sum), "%d", failed);
+    if (failed) snprintf(sum, sizeof(sum), "%d of %d installed, %d failed", done, s_ninst, failed);
+    else snprintf(sum, sizeof(sum), "%d of %d installed", done, s_ninst);
     lv_label_set_text(s_inst_sum, sum);
     if (left || store_queue_busy() || s_inst_end) return;
     s_inst_end = true;                              /* all through: Next (and Try again) */
@@ -1007,7 +1014,7 @@ static void build_done(void)
              LV_SYMBOL_RIGHT "  Apps, emulators and games: the Store, the first tile on the home screen.\n"
              LV_SYMBOL_RIGHT "  Your ROMs go in roms/<system> on the %s, for example roms/nes: the folders are there.\n"
              LV_SYMBOL_RIGHT "  Copy files from a PC: Settings, Wi-Fi, File manager.\n"
-             LV_SYMBOL_RIGHT "  In a game, X or the left screen edge opens its menu.\n"
+             LV_SYMBOL_RIGHT "  In an emulator, X or the left edge of the screen opens its menu.\n"
              LV_SYMBOL_RIGHT "  Settings, Run setup goes through this again.",
              !online() ? LV_SYMBOL_WARNING "  No network yet: connect in Settings, Wi-Fi, then open the Store.\n" :
              s_inst_ok ? s_done_line : "",
@@ -1124,7 +1131,7 @@ bool setup_key(int dx, int dy, int ok, int back)
             return true;
         }
         if (ok) {
-            ui_focus_set(s_next);
+            on_next(NULL);
             return true;
         }
     }
