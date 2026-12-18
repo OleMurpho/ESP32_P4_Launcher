@@ -339,6 +339,10 @@ const papp_if_cam_t *papp_cam(void);
  *       int n = en->recv(&rx, b, sizeof(b), 1000);           // n bytes from rx.mac
  *   } */
 const papp_if_espn_t *papp_espn(void);
+/* v2 policy helpers: return PAPP_E_UNSUPPORTED on earlier launchers. get: 0/1;
+ * set: PAPP_E_OK or error; stop an active ESPN session before changing mode. */
+int papp_espn_get_only(void);
+int papp_espn_set_only(bool enabled);
 typedef void (*papp_irq_fn_t)(void *arg, const papp_irq_event_t *ev);
 papp_thread_t *papp_irq_thread(papp_irq_t *h, papp_irq_fn_t fn, void *arg, uint8_t prio);
 
