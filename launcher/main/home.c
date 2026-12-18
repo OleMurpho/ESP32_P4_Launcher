@@ -1002,14 +1002,14 @@ static void map_begin(void)
  * spring=, applied at once), then the button mapping if asked */
 /* popup menu actions (on_menu_item) */
 enum { ACT_CLOSE, ACT_OPEN, ACT_RENAME, ACT_DELETE, ACT_DELETE_YES, ACT_PICK, ACT_OUT, ACT_NEW_MOVE, ACT_FORGET,
-       ACT_STORE_OPEN, ACT_WHEEL_ROT, ACT_WHEEL_SPRING, ACT_WHEEL_MAP, ACT_WHEEL_DONE,
+       ACT_STORE_OPEN, ACT_REMOVE, ACT_REMOVE_YES, ACT_WHEEL_ROT, ACT_WHEEL_SPRING, ACT_WHEEL_MAP, ACT_WHEEL_DONE,
        ACT_TO_FOLDER /* last: + folder index */ };
 static const uint16_t k_wheel_rot[] = { 200, 500, 900 };
 static const struct { int pct; const char *name; } k_wheel_spring[] = {
     { 0, "Off" }, { 25, "Light" }, { 50, "Medium" }, { 75, "Strong" },
 };
 static void menu_open(const char *title, const char *text, int items);
-static void menu_add(const char *text, int act);
+static lv_obj_t *menu_add(const char *text, int act);
 
 static void wheel_menu(void)
 {
@@ -1824,7 +1824,7 @@ static lv_obj_t *s_update_btn;
 static void on_upd_check(lv_event_t *ev);
 static lv_obj_t *s_menu;
 static void menu_open(const char *title, const char *text, int items);
-static void menu_add(const char *text, int act);
+static lv_obj_t *menu_add(const char *text, int act);
 
 static void build_settings(void)
 {
@@ -2375,7 +2375,7 @@ static void menu_open(const char *title, const char *text, int items)
 
 static void on_menu_item(lv_event_t *ev);
 
-static void menu_add(const char *text, int act)
+static lv_obj_t *menu_add(const char *text, int act)
 {
     lv_obj_t *b = lv_button_create(lv_msgbox_get_content(s_menu));
     lv_obj_set_size(b, lv_pct(100), 44);
@@ -2386,6 +2386,7 @@ static void menu_add(const char *text, int act)
     lv_obj_add_event_cb(b, on_menu_item, LV_EVENT_CLICKED, (void *)(intptr_t)act);
     focus_add(b);
     if (s_nfocus == 1) focus_set(b);
+    return b;
 }
 
 /* The password can't be read back, so forgetting a network has to be asked */
@@ -2692,10 +2693,13 @@ static void tile_menu(const app_entry_t *e)
     } else {
         char ver[32];
         snprintf(ver, sizeof(ver), "Version %s", e->version[0] ? e->version : "unknown");
-        menu_open(e->name, ver, 4);
+        char dir[160];
+        bool removable = store_app_dir(e->path, dir, sizeof(dir));
+        menu_open(e->name, ver, 4 + removable);
         menu_add(LV_SYMBOL_DOWNLOAD " Open in Store", ACT_STORE_OPEN);
         menu_add("Move to folder", ACT_PICK);
         if (s_folder[0]) menu_add("Move to main page", ACT_OUT);
+        if (removable) lv_obj_set_style_bg_color(menu_add(LV_SYMBOL_TRASH " Remove", ACT_REMOVE), C_RED, 0);
     }
     menu_add("Cancel", ACT_CLOSE);
 }
@@ -2714,6 +2718,27 @@ static void on_menu_item(lv_event_t *ev)
         menu_add("Delete", ACT_DELETE_YES);
         break;
     case ACT_DELETE_YES: folder_delete(s_target_name); break;
+    case ACT_REMOVE: {                          /* asked first: Cancel is focused */
+        char dir[160], title[64], text[280];
+        if (!store_app_dir(s_target, dir, sizeof(dir))) break;
+        snprintf(title, sizeof(title), "Remove %s?", s_target_name);
+        snprintf(text, sizeof(text), "This deletes %s and everything in it.\n"
+                 "ROMs and saves kept elsewhere on the card stay.", dir);
+        menu_open(title, text, 2);
+        menu_add("Cancel", ACT_CLOSE);
+        lv_obj_set_style_bg_color(menu_add(LV_SYMBOL_TRASH " Remove", ACT_REMOVE_YES), C_RED, 0);
+        break;
+    }
+    case ACT_REMOVE_YES: {
+        int r = store_remove_app(s_target);
+        if (r >= 0) {
+            store_take_changed();               /* scanned here */
+            refresh_home();
+        }
+        if (r < 0) folder_message("Cannot remove the app", "An app is being installed. Try again when it is done.");
+        else if (r == 0) folder_message("Some files are left", "Some of its files could not be removed. Use the Files app to see what is left.");
+        break;
+    }
     case ACT_PICK: {
         int n = 2;
         for (int i = 0; i < s_napps; i++) n += s_apps[i].is_folder;

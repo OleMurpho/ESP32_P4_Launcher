@@ -863,6 +863,22 @@ static void on_remove_yes(lv_event_t *ev)
     if (!ok) ui_message("Remove", "Some of its files could not be removed. Use the Files app to see what is left.");
 }
 
+bool store_app_dir(const char *papp, char *dir, int len)
+{
+    return papp && app_dir(papp, dir, len);
+}
+
+int store_remove_app(const char *papp)
+{
+    char dir[160];
+    if (!store_app_dir(papp, dir, sizeof(dir)) || s_doing >= 0 || s_nqueue) return -1;
+    bool ok = rm_tree(dir, 0);
+    ESP_LOGI(TAG, "removed %s from the home screen: %s", dir, ok ? "ok" : "failed");
+    s_changed = true;
+    if (s_items) items_refresh();
+    return ok ? 1 : 0;
+}
+
 static void on_remove_no(lv_event_t *ev)
 {
     confirm_close();

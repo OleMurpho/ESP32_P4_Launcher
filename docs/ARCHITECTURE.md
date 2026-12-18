@@ -465,7 +465,9 @@ by `lx_ui` with the light `lx_gfx` renderer into the panel buffer, and the app's
 
 - **UI**: LVGL 9.2 home screen (`launcher/main/home.c`): app tiles and folders, search over all folders (a
   USB keyboard letter opens it), and Settings (Wi-Fi, Bluetooth speaker and pads, controller mapping,
-  update…). Each tile has a menu with the version, Move to folder and Delete. The **Store** (`store.c`,
+  update…). Each tile has a menu (long press, X / Y or Tab) with the version: an app's has Open in Store,
+  Move to folder and Remove (asked first; deletes its directory, store_remove_app), a folder's Rename and
+  Delete. The **Store** (`store.c`,
   catalogue in `components/lx_update/lx_appstore`) is the first tile.
 - **No index cache**: the home screen reads `/sd/apps` and each app's manifest when it starts.
 - **No file associations**: an app opens its content with the content browser (`UI.pick_file`); the
