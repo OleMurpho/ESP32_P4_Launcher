@@ -1222,6 +1222,7 @@ static void wifi_mode_refresh(void)
 {
     bool enabled = !lx_net_espnow_only(), pending = lx_net_mode_pending();
     lv_label_set_text(lv_obj_get_child(s_wifi_mode, 0), enabled ? "Wi-Fi: on" : "Wi-Fi: off");
+    lv_obj_set_style_bg_color(s_wifi_mode, enabled ? lv_color_hex(0x1E8E4E) : C_RED, 0);
     lv_label_set_text(s_wifi_mode_note, pending ? "Changing Wi-Fi setting..." :
                      enabled ? "Wi-Fi scans and joins enabled." : "Wi-Fi scans and joins disabled.");
     if (pending) lv_obj_add_state(s_wifi_mode, LV_STATE_DISABLED);
