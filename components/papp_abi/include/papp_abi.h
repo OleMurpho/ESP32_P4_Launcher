@@ -1748,8 +1748,8 @@ typedef struct {
      * (start() sets 24 Mbps; PAPP_ESPN_RATE_1M = ESP-NOW's own, for the longest range).
      * PAPP_E_OK, PAPP_E_ARG, PAPP_E_UNSUPPORTED (not started). The receiver needs no setting. */
     int  (*set_rate)(const uint8_t mac[6], uint8_t rate);
-    /* v2, optional: global Launcher policy, 0 normal or 1 only. Negative PAPP_E_* on error.
-     * set_only persists the mode without reboot; call before start() or after stop().
+    /* v2, optional: effective policy, 0 normal or 1 only. Negative PAPP_E_* on error.
+     * set_only overrides it for this run only. Call before start() or after stop().
      * Explicit user choice in the app is recommended: this disconnects normal Wi-Fi.
      * On success the radio is ready for a new start(channel). */
     int  (*get_only)(void);

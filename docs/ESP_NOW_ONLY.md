@@ -16,17 +16,23 @@ The C6 firmware must support ESPN; firmware from other vendors may behave differ
 - `papp_wifi_is_enabled()`: returns 1 when Wi-Fi networking is enabled, 0 when
   disabled, or a negative `PAPP_E_*` value. An enabled network policy does not
   imply that the board is associated with an access point.
-- `papp_wifi_set_enabled(bool enabled)`: changes the global, persistent Wi-Fi
-  setting without reboot. Returns `PAPP_E_OK` or a negative error. Stop an
-  active ESPN session before changing the setting; otherwise a change returns
-  `PAPP_E_LIMIT`. During a transition, the getter can return `PAPP_E_LIMIT`.
+- `papp_wifi_set_enabled(bool enabled)` overrides the effective policy for the
+  current PAPP run. Stop an active ESPN session before changing it. The setter
+  returns `PAPP_E_OK` or a negative error. During a transition the getter can
+  return `PAPP_E_LIMIT`. Never treat a negative result as a boolean.
 
-For an opt-in workflow like PontCNC Gate, read the setting before changing it.
-If the getter returns a negative value, do not interpret it as on/off. If the
-app disables Wi-Fi successfully, it can start ESPN on the chosen channel.
-On normal exit, stop ESPN first, then restore the saved setting. On timeout or
-app exit a queued transition may finish later; check the resulting state before
-taking further action. The SDK does not restore the setting automatically.
+Only Settings writes the preference to NVS. For example, Gate can call
+`papp_wifi_set_enabled(false)` before starting ESPN on a fixed channel.
+The Launcher stops ESPN and restores the user's preference during normal or
+forced teardown, even if the app never acquired NET. A reboot loads the
+Settings preference directly. Existing apps may still restore explicitly.
+An app can temporarily turn networking on too, so ask the user before
+enabling Wi-Fi when their preference is off.
+
+A timeout can leave a request in the network queue. Teardown queues restoration
+behind it. If the driver cannot restart, the preference still applies and the
+network task retries on up to three idle timeouts. Scan or a subsequent mode
+change can retry again. Association and DHCP can finish after the setter returns.
 
 The new helpers use the existing optional ESPN v2 `get_only`/`set_only` slots
 with inverse polarity. The existing `papp_espn_get_only()` and
@@ -36,6 +42,10 @@ the necessary slots, the new helpers return `PAPP_E_UNSUPPORTED`. This policy
 is not a security boundary and does not change file access.
 
 ## Test plan (requires a device)
+- Start with Settings on and then off. Run a PAPP overriding each preference
+  and test normal exit, forced exit, and reset. Repeat without starting ESPN.
+  Verify the original preference and the saved network after each run.
+- Check the red off and green on colours after touch and keyboard focus.
 - Save a working network; turn Wi-Fi off while connected and during a scan,
   confirm no P4 reboot; then power cycle, open Wi-Fi
   settings: no scan, association, retry or DHCP; saved credentials intact.

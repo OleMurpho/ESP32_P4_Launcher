@@ -339,9 +339,10 @@ const papp_if_cam_t *papp_cam(void);
  *       int n = en->recv(&rx, b, sizeof(b), 1000);           // n bytes from rx.mac
  *   } */
 const papp_if_espn_t *papp_espn(void);
-/* Global Launcher Wi-Fi networking policy, not association status or radio power.
+/* Effective Wi-Fi networking policy for this run, not association status or radio power.
  * The getter returns 1 (Wi-Fi enabled), 0 (Wi-Fi disabled), or a negative PAPP_E_*.
- * The setter persists the change without reboot; returns PAPP_E_OK or an error.
+ * The setter overrides Settings for this run and returns PAPP_E_OK or an error.
+ * The Launcher restores the user's preference at teardown. No NVS mode write.
  * Stop an active ESPN session before changing the setting. Older launchers can
  * return PAPP_E_UNSUPPORTED. ESP-NOW remains available with Wi-Fi disabled. */
 int papp_wifi_is_enabled(void);
