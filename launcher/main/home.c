@@ -1185,14 +1185,22 @@ static int s_wifi_sel;
 
 static bool wifi_locked(void) { return lx_net_espnow_only() || lx_net_mode_pending(); }
 
+/* Empty the network list. A focused row goes with it, so it is forgotten; a focused button keeps its
+   state for wifi_focus() to move (focus_clear_list() here left its frame on beside the new one) */
+static void wifi_list_clean(void)
+{
+    if (s_focused && lv_obj_get_parent(s_focused) == s_wifi_list) s_focused = NULL;
+    lv_obj_clean(s_wifi_list);
+}
+
 static void wifi_focus(void)
 {
     /* Keep the focus on a button across a scan; list rows are rebuilt by it */
     lv_obj_t *keep = s_focused;
     bool fixed = keep == s_wifi_back || keep == s_wifi_scan || keep == s_wifi_forget || keep == s_web_btn ||
                  keep == s_wifi_tz || keep == s_wifi_mode || (keep && keep == s_dl_btn);
+    if (fixed) lv_obj_remove_state(keep, LV_STATE_FOCUSED);     /* also Scan / Forget when they leave the list */
     if (wifi_locked() && (keep == s_wifi_scan || keep == s_wifi_forget)) fixed = false;
-    if (fixed) lv_obj_remove_state(keep, LV_STATE_FOCUSED);
     focus_clear_list();
     focus_add(s_wifi_back);
     focus_add(s_wifi_mode);
@@ -1257,8 +1265,7 @@ static void on_wifi_mode(lv_event_t *ev)
     }
     s_wifi_mode_waiting = true;
     s_wifi_scanning = false;
-    focus_clear_list();
-    lv_obj_clean(s_wifi_list);
+    wifi_list_clean();
     lv_list_add_text(s_wifi_list, "Changing Wi-Fi setting...");
     wifi_mode_refresh();
     wifi_focus();
@@ -1275,8 +1282,7 @@ static void on_wifi_open(lv_event_t *ev)
     }
     if (!wifi_locked()) { wifi_focus(); on_wifi_scan(NULL); }
     else {
-        focus_clear_list();
-        lv_obj_clean(s_wifi_list);
+        wifi_list_clean();
         lv_list_add_text(s_wifi_list, lx_net_mode_pending() ? "Changing Wi-Fi setting..." :
                          "Wi-Fi off. ESP-NOW apps can still use the radio.");
         wifi_focus();
@@ -1695,8 +1701,7 @@ static void wifi_tick(void)
     if (s_wifi_mode_waiting && !lx_net_mode_pending()) {
         s_wifi_mode_waiting = false;
         wifi_mode_refresh();
-        focus_clear_list();
-        lv_obj_clean(s_wifi_list);
+        wifi_list_clean();
         if (lx_net_mode_error() != ESP_OK)
             lv_label_set_text(s_wifi_mode_note, "Could not change mode; retry.");
         if (lx_net_espnow_only())
