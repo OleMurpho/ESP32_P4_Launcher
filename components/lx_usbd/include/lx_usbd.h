@@ -15,3 +15,6 @@ void lx_usbd_msc_poll(void);
 void lx_usbd_msc_stop(void);
 bool lx_usbd_msc_connected(void);
 bool lx_usbd_msc_ejected(void);
+/* Observed WRITE10 activity: pending until command completion, generation
+ * changes on chunks/completion/interruption. Not a host cache status. */
+bool lx_usbd_msc_activity(uint32_t *generation, bool *failed);
