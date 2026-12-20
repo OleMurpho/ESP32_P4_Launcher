@@ -254,6 +254,19 @@ static uint32_t mem_idf_caps(uint32_t caps, size_t size)
     return c;
 }
 
+/* Internal RAM the launcher keeps for itself while an app runs (#161): newlib's lock for each
+ * fopen, SD DMA bounce buffers, Wi-Fi and its own tasks need it, and some of those abort when it
+ * is gone. An app's request without PAPP_MEM_FAST that would leave less than this free (or less
+ * DMA-capable RAM) goes to PSRAM instead; PAPP_MEM_FAST may still go below it. */
+#define APP_INTERNAL_FLOOR  (48 * 1024)
+
+static bool internal_low(size_t size)
+{
+    size_t need = size + APP_INTERNAL_FLOOR;
+    return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < need ||
+           heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) < need;
+}
+
 static void *mem_alloc(size_t size, uint32_t caps, size_t align)
 {
     SVC_ENTER();
@@ -268,10 +281,14 @@ static void *mem_alloc(size_t size, uint32_t caps, size_t align)
         if (align < LX_CACHE_LINE) align = LX_CACHE_LINE;
         size = LX_CACHE_ROUND(size);         /* PPA/DMA want whole cache lines */
     }
+    bool no_pref = !(caps & (PAPP_MEM_FAST | PAPP_MEM_LARGE));
+    if (no_pref && (c & MALLOC_CAP_INTERNAL) && internal_low(size))
+        c ^= MALLOC_CAP_SPIRAM | MALLOC_CAP_INTERNAL;   /* keep the launcher's floor */
     void *p = align > 4 ? heap_caps_aligned_alloc(align, size, c) : heap_caps_malloc(size, c);
-    if (!p && !(caps & (PAPP_MEM_FAST | PAPP_MEM_LARGE))) {
+    if (!p && no_pref) {
         c ^= MALLOC_CAP_SPIRAM | MALLOC_CAP_INTERNAL;   /* no preference: try the other pool */
-        p = align > 4 ? heap_caps_aligned_alloc(align, size, c) : heap_caps_malloc(size, c);
+        if (!(c & MALLOC_CAP_INTERNAL) || !internal_low(size))
+            p = align > 4 ? heap_caps_aligned_alloc(align, size, c) : heap_caps_malloc(size, c);
     }
     track_add(p);
     SVC_LEAVE();
@@ -288,9 +305,10 @@ static void *mem_realloc(void *ptr, size_t size)
     if (lx_lpram_owns(ptr)) {                   /* stays in low-power RAM */
         p = lx_lpram_realloc(ptr, size);
     } else {
-        uint32_t c = MALLOC_CAP_8BIT | (size >= 1024 ? MALLOC_CAP_SPIRAM : 0);
+        bool to_psram = size >= 1024 || internal_low(size);  /* small blocks: the floor as in mem_alloc */
+        uint32_t c = MALLOC_CAP_8BIT | (to_psram ? MALLOC_CAP_SPIRAM : 0);
         p = heap_caps_realloc(ptr, size, c);
-        if (!p && size >= 1024) p = heap_caps_realloc(ptr, size, MALLOC_CAP_8BIT);
+        if (!p && to_psram && !internal_low(size)) p = heap_caps_realloc(ptr, size, MALLOC_CAP_8BIT);
     }
     if (p) track_add(p);
     else if (ptr && size) track_add(ptr);    /* realloc failed: old block still owned */
