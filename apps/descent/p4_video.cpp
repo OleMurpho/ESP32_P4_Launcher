@@ -3,7 +3,8 @@
  * Descent draws 8-bit paletted frames into gr_video_memory; each present turns the
  * visible page into RGB565 on a launcher surface, which scales it to the panel.
  * 200- and 400-line modes were shown at 4:3 on a CRT: their lines are repeated
- * (6 for every 5) so the picture keeps that shape.
+ * (6 for every 5) so the picture keeps that shape, and a mode taller than wide
+ * (320x400, Descent 2's automap) gets its columns doubled as well.
  */
 #include <stdio.h>
 #include <string.h>
@@ -25,7 +26,7 @@ extern uint8_t *gr_video_memory;
 
 static papp_surface_t *s_surf;
 static int s_src_w, s_src_h;      /* Descent's mode               */
-static int s_dst_h;               /* surface height (aspect fixed) */
+static int s_dst_w, s_dst_h;      /* surface size (aspect fixed)   */
 static uint16_t s_pal565[256];
 static uint8_t s_pal6[768];       /* the palette as Descent wrote it (0..63) */
 static int s_refresh_us = US_70FPS;
@@ -48,8 +49,8 @@ void plat_close(void)
 
 void plat_display_error(const char *msg)
 {
-    papp_log("Descent error: %s\n", msg);
-    papp_ui_message("Descent error", msg);
+    papp_log(P4_GAME_NAME " error: %s\n", msg);
+    papp_ui_message(P4_GAME_NAME " error", msg);
 }
 
 int plat_check_gr_mode(int mode)
@@ -67,24 +68,26 @@ int plat_check_gr_mode(int mode)
 static void make_surface(int w, int h)
 {
     int dh = (h == 200 || h == 400 || h == 100) ? h * 6 / 5 : h;
-    if (s_surf && w == s_src_w && dh == s_dst_h) {
+    int dw = dh > w ? w * 2 : w;
+    if (s_surf && w == s_src_w && dw == s_dst_w && dh == s_dst_h) {
         s_src_h = h;
         return;
     }
     if (s_surf) papp_disp_surface_destroy(s_surf);
     papp_surface_cfg_t cfg;
     memset(&cfg, 0, sizeof(cfg));
-    cfg.width = (uint16_t)w;
+    cfg.width = (uint16_t)dw;
     cfg.height = (uint16_t)dh;
     cfg.format = PAPP_PIXFMT_RGB565;
     cfg.scale = PAPP_SCALE_FIT_ASPECT;
     cfg.buffers = 2;
     s_surf = papp_disp_surface_create(&cfg);
-    if (!s_surf) Error("Cannot create a %dx%d display surface", w, dh);
+    if (!s_surf) Error("Cannot create a %dx%d display surface", dw, dh);
     s_src_w = w;
+    s_dst_w = dw;
     s_src_h = h;
     s_dst_h = dh;
-    papp_log("Descent: mode %dx%d -> surface %dx%d\n", w, h, w, dh);
+    papp_log("Descent: mode %dx%d -> surface %dx%d\n", w, h, dw, dh);
 }
 
 int plat_set_gr_mode(int mode)
@@ -159,7 +162,11 @@ PAPP_FAST static void convert(uint16_t *dst, int stride, const uint8_t *src, int
         int sy = y * s_src_h / s_dst_h;
         uint16_t *d = dst + y * stride;
         if (sy == prev_sy) {
-            memcpy(d, prev, w * 2);
+            memcpy(d, prev, s_dst_w * 2);
+        } else if (s_dst_w == w * 2) {
+            const uint8_t *s = src + sy * src_pitch;
+            uint32_t *d2 = (uint32_t *)d;           /* each pixel twice */
+            for (int x = 0; x < w; x++) d2[x] = pal[s[x]] * 0x10001u;
         } else {
             const uint8_t *s = src + sy * src_pitch;
             for (int x = 0; x < w; x += 4) {
@@ -193,7 +200,7 @@ void plat_present_canvas(int sync)
     frames++;
     if (!t0) t0 = now;
     if (now - t0 >= 5000000) {
-        printf("Descent: %.1f fps\n", frames * 1e6 / (double)(now - t0));
+        printf("Descent: %.1f fps, audio underruns %u\n", frames * 1e6 / (double)(now - t0), p4_sound_underruns());
         t0 = now;
         frames = 0;
     }

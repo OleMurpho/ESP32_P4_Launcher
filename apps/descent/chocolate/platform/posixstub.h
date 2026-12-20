@@ -25,6 +25,7 @@ as described in copying.txt
 
 #else
 #include <string.h>
+#include <strings.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -48,8 +49,13 @@ as described in copying.txt
 
 //[ISB] These replace stricmp and strnicmp for filenames
 //Needs to be case sensitive for filenames
+#ifdef P4_DESCENT //[P4] the SD card (FAT) ignores case: "GROUPA.PIG" from a level is "groupa.pig"
+#define _strfcmp(a, b) strcasecmp(a, b)
+#define _strnfcmp(a, b, c) strncasecmp(a, b, c)
+#else
 #define _strfcmp(a, b) strcmp(a, b)
 #define _strnfcmp(a, b, c) strncmp(a, b, c)
+#endif
 
 //Non-standard file operations
 int _filelength(int descriptor);

@@ -411,7 +411,11 @@ const char* get_platform_localized_file_path_prefix()
 
 	return local_file_path_prefix;
 #elif defined(P4_DESCENT)
+#ifdef BUILD_DESCENT2
+	return "/sd/roms/descent2"; //[P4] game data, pilots and saves on the SD card
+#else
 	return "/sd/roms/descent"; //[P4] game data, pilots and saves on the SD card
+#endif
 #else
 	return ".";
 #endif

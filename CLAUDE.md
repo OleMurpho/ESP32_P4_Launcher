@@ -277,6 +277,10 @@ apps/common/icons/        88x88 icons of the emulator apps (emubuild copies <app
 apps/descent/             Descent (ChocolateDescent @03cfb6e, D1, C++; p4_*.cpp glue): data in /sd/roms/descent (PC 1.0 / 1.4 / 1.5:
                           1.0 = [P4] patches: bitmaps.bin table parser, 555-string text); music = the .hmq songs with the
                           game's .bnk FM banks on an OPL-style FM synth in p4_music.cpp (~18% of a core; Opal took ~60-90%)
+apps/descent2/            Descent 2 (ChocolateDescent 2, same commit): only main_d2 + mve in chocolate/; the shared engine tree
+                          and the p4_*.cpp glue are apps/descent's, built with -DBUILD_DESCENT2 (P4_DATA_DIR /sd/roms/descent2);
+                          data = the free Interactive Demo (d2demo.hog/.pig/.ham, icculus.org/d2x d2shar10.tar.gz) or PC 1.2;
+                          music = the demo HOG's .hmq + d2melod/d2drums banks ("AMLIB-"/"ANLIB-" headers) on the same synth
 apps/common/v1compat/     v1 `app_services_t` host on the SDK + v1build.py: the RetroESP32 v1 PSRAM games
                           doom, opentyrian, quake, duke3d build with their own glue unchanged; frames go to the PPA without a copy (DISP v3 `present_ext`)
 tools/papp_dev.py         DevLink host tool

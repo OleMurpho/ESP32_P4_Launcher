@@ -34,6 +34,7 @@
  "emu.spectrum":    {"category": "emulators", "description": "ZX Spectrum snapshots (.z80, .sna) from /sd/roms/spectrum"},
  "emu.ws":          {"category": "emulators", "description": "WonderSwan and WonderSwan Color games (.ws, .wsc) from /sd/roms/ws"},
  "game.descent":    {"category": "games", "description": "Descent (ChocolateDescent), the 3D mine shooter. Needs the PC data DESCENT.HOG + DESCENT.PIG in /sd/roms/descent"},
+ "game.descent2":   {"category": "games", "description": "Descent 2, the 3D mine shooter. Needs the free Interactive Demo (D2DEMO.HOG/PIG/HAM) or PC 1.2 data in /sd/roms/descent2"},
  "game.doom":       {"category": "games", "description": "The classic shooter (PrBoom). Needs a WAD in /sd/roms/doom, e.g. the shareware doom1.wad"},
  "game.duke3d":     {"category": "games", "description": "Duke Nukem 3D (Chocolate Duke3D). Needs DUKE3D.GRP in /sd/roms/duke3d"},
  "game.opentyrian": {"category": "games", "description": "Vertical shoot 'em up. Needs the free Tyrian 2.1 data in /sd/tyrian/data"},

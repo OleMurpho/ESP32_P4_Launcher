@@ -13,6 +13,7 @@
  *   R1 / L1  forward / reverse (A / Z)  -
  *   R2 / L2  bank right / left (E / Q)  -
  *   L3   flare (F)   R3  bomb (B)       -
+ *   Descent 2: X / Y = cycle primary / secondary (",", "."), L3 afterburner (S), R3 flare (F)
  *   Start  game menu (Esc)              select (Enter)
  *   Select automap (Tab)                back (Esc)
  *
@@ -26,8 +27,13 @@
 #include "platform/key.h"
 #include "platform/mouse.h"
 #include "platform/joy.h"
+#ifdef BUILD_DESCENT2
+#include "main_d2/inferno.h"
+#include "main_d2/weapon.h"
+#else
 #include "main_d1/inferno.h"
 #include "main_d1/weapon.h"
+#endif
 
 int p4_menu_depth = 0;
 
@@ -71,6 +77,10 @@ static bool in_menu(void)
     return p4_menu_depth > 0 || Function_mode != FMODE_GAME;
 }
 
+#ifdef BUILD_DESCENT2
+/* Descent 2 has its own cycle keys (default "," and "."), which also know the super weapons */
+static int next_weapon_key(bool secondary) { return secondary ? KEY_PERIOD : KEY_COMMA; }
+#else
 /* Weapon cycling: the number key of the next weapon the player has */
 static int next_weapon_key(bool secondary)
 {
@@ -84,6 +94,7 @@ static int next_weapon_key(bool secondary)
     }
     return 0;
 }
+#endif
 
 /* Buttons: index = PAPP_BTN_* bit, the key(s) each holds while down */
 #define NBTN 20
@@ -102,8 +113,13 @@ static void button_down(int bit)
     case PAPP_BTN_L1:     k0 = KEY_Z; break;
     case PAPP_BTN_R2:     k0 = KEY_E; break;
     case PAPP_BTN_L2:     k0 = KEY_Q; break;
+#ifdef BUILD_DESCENT2
+    case PAPP_BTN_L3:     k0 = KEY_S; break;
+    case PAPP_BTN_R3:     k0 = KEY_F; break;
+#else
     case PAPP_BTN_L3:     k0 = KEY_F; break;
     case PAPP_BTN_R3:     k0 = KEY_B; break;
+#endif
     case PAPP_BTN_START:  k0 = menu ? KEY_ENTER : KEY_ESC; break;
     case PAPP_BTN_SELECT: k0 = menu ? KEY_ESC : KEY_TAB; break;
     case PAPP_BTN_UP:     k0 = KEY_UP; break;

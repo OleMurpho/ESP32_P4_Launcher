@@ -153,6 +153,15 @@ void p4_sound_shutdown(void)
 
 void plat_close_audio(void) { p4_sound_shutdown(); }
 
+unsigned p4_sound_underruns(void)
+{
+    if (!s_stream) return 0;
+    papp_audio_stats_t st;
+    memset(&st, 0, sizeof(st));
+    papp_audio_stats(s_stream, &st);
+    return st.underruns;
+}
+
 int plat_get_new_sound_handle(void)
 {
     for (int i = 0; i < _MAX_VOICES; i++)

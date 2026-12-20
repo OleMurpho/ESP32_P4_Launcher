@@ -51,7 +51,8 @@ static bool load_bnk(const char *name, fm_inst_t *out, bool drums)
     std::vector<uint8_t> d(len > 0 ? len : 0);
     bool ok = len >= 28 && cfread(d.data(), 1, len, f) == len;
     cfclose(f);
-    if (!ok || memcmp(&d[2], "ADLIB-", 6) != 0) return false;
+    /* "ADLIB-"; Descent 2's own banks (d2melod / d2drums) say "AMLIB-" / "ANLIB-", same layout */
+    if (!ok || d[2] != 'A' || memcmp(&d[4], "LIB-", 4) != 0) return false;
     unsigned used = d[8] | d[9] << 8;
     unsigned names = d[12] | d[13] << 8 | d[14] << 16 | (unsigned)d[15] << 24;
     unsigned data = d[16] | d[17] << 8 | d[18] << 16 | (unsigned)d[19] << 24;
