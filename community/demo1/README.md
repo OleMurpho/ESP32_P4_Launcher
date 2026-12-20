@@ -1,4 +1,4 @@
-# Demo1 P4
+# P4 Silicon Dream
 
 Seven real-time scenes for ESP32-P4. Tap the picture to cycle through a checkerboard, metaballs, a maze, a tunnel, the sea, Morph 3D and Abysses. The checkerboard and sea scenes include brief lightning flashes.
 
@@ -8,7 +8,7 @@ The [Abysses preview](screenshot.png) was rendered on a computer using the app's
 
 ## Distribution
 
-Demo1 P4 by Vidalcris is freeware. The compiled app may be distributed free of charge through the P4 Launcher Store. Source code is private.
+P4 Silicon Dream by Vidalcris is freeware. The compiled app may be distributed free of charge through the P4 Launcher Store. Source code is private.
 
 ## Font notices
 
