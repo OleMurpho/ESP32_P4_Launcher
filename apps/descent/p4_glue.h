@@ -21,6 +21,8 @@ void p4_sound_shutdown(void);
 unsigned p4_sound_underruns(void); /* audio stream underruns so far (0 without sound) */
 void p4_video_shutdown(void);
 
+int p4_clock(int *month, int *day, int *hour, int *minute); /* 1 = the board clock is set */
+
 extern int p4_menu_depth;        /* > 0 while a newmenu is on screen          */
 
 #ifdef __cplusplus

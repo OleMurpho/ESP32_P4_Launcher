@@ -51,6 +51,7 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 #include "weapon.h"
 #include "render.h"
 #include "gameseq.h"
+#include "p4_glue.h" //[P4]
 #include "gauges.h"
 #include "newdemo.h"
 #include "automap.h"
@@ -278,6 +279,16 @@ int state_get_save_file(char* fname, char* dsc, int multi)
 	{
 		strcpy(fname, filename[choice]);
 		strcpy(dsc, desc[choice]);
+#ifdef P4_DESCENT //[P4] no name typed (a gamepad can't): the level and the time
+		if (!dsc[0])
+		{
+			int mo, d, h, mi;
+			if (p4_clock(&mo, &d, &h, &mi))
+				snprintf(dsc, DESC_LENGTH, "Level %d %02d-%02d %02d:%02d", Current_level_num, mo, d, h, mi);
+			else
+				snprintf(dsc, DESC_LENGTH, "Level %d", Current_level_num);
+		}
+#endif
 		state_default_item = choice;
 		return choice + 1;
 	}

@@ -127,6 +127,58 @@ COPYRIGHT 1993-1999 PARALLAX SOFTWARE CORPORATION.  ALL RIGHTS RESERVED.
 //-----------------------------------------------------------------------------
 
 //[ISB] FPS limit for the current session, defaults to 30 FPS
+#ifdef P4_DESCENT
+//[P4] The game menu behind Esc / Start: Continue, Save game, Load game, Options, Abort game.
+// Saving and loading are otherwise Alt-F2 / Alt-F3, which a gamepad has no way to press.
+#include "state.h"
+enum { P4_GM_CONTINUE, P4_GM_SAVE, P4_GM_LOAD, P4_GM_OPTIONS, P4_GM_ABORT };
+extern void full_palette_save(void);
+extern void do_options_menu();
+static int p4_game_menu(void)
+{
+	for (;;)
+	{
+		newmenu_item m[5];
+		static const char* const names[5] = { "Continue", "Save game", "Load game", "Options", "Abort game" };
+		memset(m, 0, sizeof(m));
+		for (int i = 0; i < 5; i++)
+		{
+			m[i].type = NM_TYPE_MENU;
+			m[i].text = (char*)names[i];
+		}
+		int c = newmenu_do(NULL, NULL, 5, m, NULL);
+		switch (c)
+		{
+		case P4_GM_SAVE:
+			if (!Player_is_dead)
+			{
+				int rsave = PaletteRedAdd, gsave = PaletteGreenAdd, bsave = PaletteBlueAdd;
+				full_palette_save();
+				PaletteRedAdd = rsave; PaletteGreenAdd = gsave; PaletteBlueAdd = bsave;
+				state_save_all(0, 0, NULL);
+			}
+			return P4_GM_CONTINUE;
+		case P4_GM_LOAD:
+			if (!Player_is_dead)
+			{
+				full_palette_save();
+				state_restore_all(1, 0, NULL);
+			}
+			return P4_GM_CONTINUE;
+		case P4_GM_OPTIONS:
+			do_options_menu();
+			continue;		// back to this menu
+		case P4_GM_ABORT:
+			if (nm_messagebox(NULL, 2, TXT_YES, TXT_NO, TXT_ABORT_GAME) == 0)
+				return P4_GM_ABORT;
+			continue;
+		default:			// Esc, Continue
+			return P4_GM_CONTINUE;
+		}
+	}
+}
+#endif
+
 #ifdef P4_DESCENT //[P4] 60 fps when the P4 keeps up
 int FPSLimit = 60;
 #else
@@ -1845,11 +1897,22 @@ void game()
 				reset_palette_add();
 				gr_palette_load( gr_palette );
 				ExtGameStatus=GAMESTAT_ABORT_GAME;
+#ifdef P4_DESCENT //[P4] Esc / Start = a game menu: save and load without a keyboard (Alt-F2 / Alt-F3)
+				if (!(Game_mode & GM_MULTI) && fmode == FMODE_MENU)
+				{
+					choice = p4_game_menu();
+					palette_restore();
+					Function_mode = choice == P4_GM_ABORT ? fmode : FMODE_GAME;
+				}
+				else
+#endif
+				{
 				choice=nm_messagebox( NULL, 2, TXT_YES, TXT_NO, TXT_ABORT_GAME );
 				palette_restore();
 				Function_mode = fmode;
 				if (choice != 0)
 					Function_mode = FMODE_GAME;
+				}
 			}
 
 			IWasKicked=0;

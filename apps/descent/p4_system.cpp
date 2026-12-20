@@ -62,6 +62,18 @@ void I_MarkEnd(uint64_t num_us)
     while (I_GetUS() < target) papp_yield();
 }
 
+/* Board date and time (time() doesn't reach the launcher's clock) */
+int p4_clock(int *month, int *day, int *hour, int *minute)
+{
+    papp_datetime_t t;
+    if (!papp_local_time(&t) || t.year < 2001) return 0;
+    *month = t.month;
+    *day = t.day;
+    *hour = t.hour;
+    *minute = t.minute;
+    return 1;
+}
+
 /* ── Exit ───────────────────────────────────────────────────────────────── */
 void p4_shutdown(void)
 {
