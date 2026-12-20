@@ -13,7 +13,8 @@
 #define BLOCKS 8u
 static sdmmc_card_t *s_card;
 static uint8_t *s_buf;
-static bool s_ejected, s_failed;
+static bool s_ejected, s_failed, s_write_pending;
+static uint32_t s_write_generation; /* all access is on the USB polling task */
 
 esp_err_t lx_msc_prepare(sdmmc_card_t *card)
 {
@@ -22,7 +23,8 @@ esp_err_t lx_msc_prepare(sdmmc_card_t *card)
     s_buf = heap_caps_aligned_alloc(128, SECTOR * BLOCKS, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (!s_buf) return ESP_ERR_NO_MEM;
     s_card = card;
-    s_ejected = s_failed = false;
+    s_ejected = s_failed = s_write_pending = false;
+    s_write_generation = 0;
     return ESP_OK;
 }
 
@@ -34,6 +36,26 @@ void lx_msc_release(void)
 }
 
 bool lx_msc_ejected(void) { return s_ejected; }
+
+/* Observe complete WRITE10 commands, not just individual SDMMC writes. Even
+ * if a whole command fits in one USB poll, the generation records activity. */
+bool lx_msc_activity(uint32_t *generation, bool *failed)
+{
+    *generation = s_write_generation;
+    *failed = s_failed;
+    return s_write_pending;
+}
+
+void lx_msc_host_disconnected(void)
+{
+    /* A lost/reset transport can abandon a command without its completion
+     * callback. No SD write is executing here (all transfers are synchronous).
+     * This is NOT a successful host eject or a guarantee of data integrity. */
+    if (s_write_pending) {
+        s_write_pending = false;
+        ++s_write_generation;
+    }
+}
 
 static bool ready(uint8_t lun)
 {
@@ -121,7 +143,21 @@ int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset, void *buf,
 
 int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset, uint8_t *buf, uint32_t size)
 {
+    if (!lun && s_card && !s_ejected && !s_failed) {
+        s_write_pending = true;
+        ++s_write_generation;
+    }
     return transfer(lun, lba, offset, buf, size, true);
+}
+
+void tud_msc_write10_complete_cb(uint8_t lun)
+{
+    /* TinyUSB calls this once the WRITE10 command/status phase completes.
+     * Do not clear the flag between the individual data callbacks. */
+    if (!lun && s_write_pending) {
+        s_write_pending = false;
+        ++s_write_generation;
+    }
 }
 
 int32_t tud_msc_scsi_cb(uint8_t lun, uint8_t const cmd[16], void *buf, uint16_t size)

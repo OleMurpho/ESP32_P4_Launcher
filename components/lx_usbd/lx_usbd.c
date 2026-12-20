@@ -329,11 +329,18 @@ esp_err_t lx_usbd_msc_start(sdmmc_card_t *card)
 
 void lx_usbd_msc_poll(void)
 {
-    if (s_msc_running) tud_task_ext(1, false);
+    if (s_msc_running) {
+        tud_task_ext(1, false);
+        if (!tud_mounted()) lx_msc_host_disconnected();
+    }
 }
 
 bool lx_usbd_msc_connected(void) { return s_msc_running && tud_mounted(); }
 bool lx_usbd_msc_ejected(void) { return lx_msc_ejected(); }
+bool lx_usbd_msc_activity(uint32_t *generation, bool *failed)
+{
+    return lx_msc_activity(generation, failed);
+}
 
 void lx_usbd_msc_stop(void)
 {
@@ -349,6 +356,14 @@ void lx_usbd_msc_stop(void)
 }
 
 /* ── TinyUSB's callbacks ── */
+
+/* Handle unmount even if another mount is processed in the same poll.
+ * Never confuse a disconnect or reset with an explicit host eject. */
+void tud_umount_cb(void)
+{
+    if (s_msc_running) lx_msc_host_disconnected();
+}
+
 
 const uint8_t *tud_descriptor_device_cb(void) { return (const uint8_t *)&s_device; }
 const uint8_t *tud_descriptor_configuration_cb(uint8_t index) { (void)index; return s_msc_running ? s_msc_config : s_config; }
